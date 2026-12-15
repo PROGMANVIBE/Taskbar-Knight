@@ -892,7 +892,7 @@ func reposition_on_active_screen(screen_idx: int) -> void:
 func _close_window() -> void:
 \tvar parent_node := get_parent()
 \tif parent_node and parent_node.has_method("suppress_focus_open"):
-\t\tparent_node.suppress_focus_open(0.85)
+\t\tparent_node.call("suppress_focus_open", 0.85)
 \tif _win and is_instance_valid(_win):
 \t\t_win.queue_free()
 \t_win = null
@@ -906,7 +906,6 @@ func _clear_live_refs() -> void:
 \t_skill_title_lbl = null
 \t_skill_sub_lbl = null
 \t_skill_zoom_lbl = null
-\t_skill_sp_btns.clear()
 \t_skill_respec_btn = null
 \t_skill_insp_title = null
 \t_skill_insp_status = null
@@ -2237,7 +2236,7 @@ func _build_ascension_tab(parent: VBoxContainer) -> void:
 \t\t\tsb.shadow_color = Color(0.95, 0.72, 0.28, 0.40)
 \t\t\tsb.shadow_size = 10
 \t\t\tsb.content_margin_top = 10; sb.content_margin_bottom = 10
-\t\t\tvar sb_h := sb.duplicate()
+\t\t\tvar sb_h: StyleBoxFlat = sb.duplicate() as StyleBoxFlat
 \t\t\tsb_h.bg_color = Color("#F0B849")
 \t\t\tsb_h.shadow_size = 14
 \t\t\tasc_b.add_theme_stylebox_override("normal", sb)
@@ -2444,7 +2443,7 @@ func _build_settings_tab(parent: VBoxContainer) -> void:
 \t\tfunc():
 \t\t\tvar parent_node := get_parent()
 \t\t\tif parent_node and parent_node.has_method("reapply_clickthrough"):
-\t\t\t\tparent_node.reapply_clickthrough()
+\t\t\t\tparent_node.call("reapply_clickthrough")
 \t)
 
 \t_add_setting_row(
