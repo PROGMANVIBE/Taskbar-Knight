@@ -22,7 +22,7 @@ import { SkillTreePanel } from './components/SkillTreePanel';
 import { StageSummaryPanel } from './components/StageSummaryPanel';
 import { TaskbarOverlayCanvas } from './components/TaskbarOverlayCanvas';
 import { bnFormat } from './game/bigNumber';
-import { getBiomeForStage } from './game/gameData';
+import { getBiomeForStage, isGiganticBossStage } from './game/gameData';
 import { LiveSimulationState, TaskbarKnightEngine } from './game/idleEngine';
 import { soundFx } from './game/soundFx';
 import { downloadGodotProjectZip } from './godot/godotProjectFiles';
@@ -137,6 +137,9 @@ export default function App() {
   const engine = engineRef.current!;
   const sim = engine.state;
   const biome = getBiomeForStage(sim.snapshot.stage);
+  const isBossStage = isGiganticBossStage(sim.snapshot.stage);
+  const overlayHeight: 100 | 200 = isBossStage ? 200 : 100;
+  const activeGiganticBoss = sim.enemies.find((e) => e.isGiganticBoss && !e.dead) ?? null;
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#0E1218] text-[#F1F5F9] overflow-hidden">
@@ -214,6 +217,14 @@ export default function App() {
             <span className="text-sky-300">
               MP {Math.floor(sim.heroMana)}/{sim.derived.maxMana}
             </span>
+            {activeGiganticBoss?.giganticBossDef && (
+              <>
+                <span className="text-white/20">·</span>
+                <span className="font-semibold" style={{ color: activeGiganticBoss.giganticBossDef.accentColor }}>
+                  Boss: {activeGiganticBoss.giganticBossDef.name}
+                </span>
+              </>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -466,19 +477,30 @@ export default function App() {
         </div>
       </main>
 
-      {/* Bottom Docked Desktop Preview & Live 100px Transparent Overlay Strip */}
+      {/* Bottom Docked Desktop Preview & Live Transparent Overlay Strip (100px standard · 200px on 10th-stage Gigantic Bosses) */}
       <section
-        aria-label="Live 100-pixel Windows taskbar overlay"
-        className="shrink-0 relative w-full h-[186px] border-t border-white/[0.1] bg-gradient-to-b from-[#0F172A] via-[#1B2A4A] to-[#273B63] overflow-hidden"
+        aria-label={
+          overlayHeight === 200
+            ? 'Live 200-pixel Windows taskbar boss overlay'
+            : 'Live 100-pixel Windows taskbar overlay'
+        }
+        className={`shrink-0 relative w-full border-t border-white/[0.1] bg-gradient-to-b from-[#0F172A] via-[#1B2A4A] to-[#273B63] overflow-hidden ${
+          overlayHeight === 200 ? 'h-[252px]' : 'h-[186px]'
+        }`}
       >
         {/* Generic stylized desktop wallpaper backdrop (no external screenshots) */}
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_22%_35%,rgba(56,189,248,0.22),transparent_55%),radial-gradient(ellipse_at_78%_30%,rgba(99,102,241,0.24),transparent_58%),radial-gradient(ellipse_at_50%_100%,rgba(14,165,233,0.16),transparent_60%)]" />
         <div className="pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-[#0E1218]/65 to-transparent" />
 
-        {/* Exact 100-pixel-tall Transparent Overlay Anchored Flush Above the 38px Taskbar */}
-        <div className="absolute inset-x-0 bottom-[38px] h-[100px]">
+        {/* Transparent Overlay Anchored Flush Above the 38px Taskbar (100px normal / 200px Gigantic Boss) */}
+        <div
+          className={`absolute inset-x-0 bottom-[38px] ${
+            overlayHeight === 200 ? 'h-[200px]' : 'h-[100px]'
+          }`}
+        >
           <TaskbarOverlayCanvas
             simRef={simRef}
+            overlayHeight={overlayHeight}
             showPassthroughMask={showPassthroughMask}
             onWidthChange={handleWidthChange}
             onOverlayClick={() => {

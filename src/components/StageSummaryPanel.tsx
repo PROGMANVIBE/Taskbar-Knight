@@ -21,6 +21,8 @@ import {
   getCritTierVisual,
   getRelicBulkCostBn,
   getRelicCostBn,
+  GIGANTIC_BOSSES,
+  isGiganticBossStage,
   RelicCategory,
   SWORD_TIERS,
 } from '../game/gameData';
@@ -72,7 +74,7 @@ export const StageSummaryPanel: React.FC<StageSummaryPanelProps> = ({
 }) => {
   const [buyMult, setBuyMult] = useState<1 | 10 | 'max'>(1);
   const [subTab, setSubTab] = useState<'hero' | 'ascension' | 'save'>('hero');
-  const [biomePage, setBiomePage] = useState<'1-10' | '11-20'>(
+  const [biomePage, setBiomePage] = useState<'1-10' | '11-20' | 'bosses'>(
     sim.snapshot.stage >= 51 ? '11-20' : '1-10'
   );
   const [relicFilter, setRelicFilter] = useState<'all' | RelicCategory>('all');
@@ -623,7 +625,9 @@ export const StageSummaryPanel: React.FC<StageSummaryPanelProps> = ({
                   <div>
                     <div className="text-[#94A3B8] text-[11px]">Encounters / Chests</div>
                     <div className="text-[#F1F5F9] mt-0.5">
-                      11 Foes · {sim.stageChests} Chests
+                      {isGiganticBossStage(snap.stage)
+                        ? `10 Foes + 200px Boss · ${sim.stageChests} Chests`
+                        : `11 Foes · ${sim.stageChests} Chests`}
                     </div>
                   </div>
                 </div>
@@ -656,17 +660,20 @@ export const StageSummaryPanel: React.FC<StageSummaryPanelProps> = ({
                 )}
               </div>
 
-              {/* All 20 Biomes Showcase Warp (Stages 1-100) */}
+              {/* All 20 Biomes & 10 Gigantic Bosses Showcase Warp (Stages 1-100) */}
               <div className="pt-3.5 border-t border-white/[0.08]">
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <h4 className="text-xs font-semibold text-[#F1F5F9]">
-                    20-Biome Realm Preview (Every 5 Stages)
+                    {biomePage === 'bosses'
+                      ? '10 Gigantic Biome Bosses (Every 10 Stages)'
+                      : '20-Biome Realm Preview (Every 5 Stages)'}
                   </h4>
                   <div className="flex items-center gap-1 p-0.5 bg-[#0B0F16] border border-white/[0.08] rounded">
                     {(
                       [
                         { id: '1-10', label: 'Stg 1–50' },
                         { id: '11-20', label: 'Stg 51–100' },
+                        { id: 'bosses', label: '10 Bosses' },
                       ] as const
                     ).map((pg) => (
                       <button
@@ -685,29 +692,56 @@ export const StageSummaryPanel: React.FC<StageSummaryPanelProps> = ({
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-1.5 mt-2">
-                  {(biomePage === '1-10' ? BIOMES.slice(0, 10) : BIOMES.slice(10)).map((b) => {
-                    const active = biome.id === b.id;
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => onJumpPreviewStage(b.minStage)}
-                        title={`${b.name} (Stages ${b.minStage}–${b.maxStage})`}
-                        className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap ${
-                          active
-                            ? 'text-[#0E1218] font-semibold'
-                            : 'bg-[#0B0F16]/90 border-white/[0.09] text-[#CBD5E1] hover:border-white/30'
-                        }`}
-                        style={
-                          active
-                            ? { backgroundColor: b.hudAccent, borderColor: b.hudAccent }
-                            : undefined
-                        }
-                      >
-                        Stg {b.minStage} · {b.name.split(' ')[0]}
-                      </button>
-                    );
-                  })}
+                  {biomePage === 'bosses'
+                    ? GIGANTIC_BOSSES.map((boss) => {
+                        const active = snap.stage === boss.milestoneStage;
+                        return (
+                          <button
+                            key={boss.id}
+                            type="button"
+                            onClick={() => onJumpPreviewStage(boss.milestoneStage)}
+                            title={`Stage ${boss.milestoneStage}: ${boss.name}, ${boss.title} (${boss.heightPx}px Tall)`}
+                            className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap ${
+                              active
+                                ? 'text-[#0E1218] font-semibold'
+                                : 'bg-[#0B0F16]/90 border-white/[0.09] text-[#CBD5E1] hover:border-white/30'
+                            }`}
+                            style={
+                              active
+                                ? {
+                                    backgroundColor: boss.accentColor,
+                                    borderColor: boss.accentColor,
+                                  }
+                                : undefined
+                            }
+                          >
+                            Stg {boss.milestoneStage} · {boss.name.split(' ')[0]}
+                          </button>
+                        );
+                      })
+                    : (biomePage === '1-10' ? BIOMES.slice(0, 10) : BIOMES.slice(10)).map((b) => {
+                        const active = biome.id === b.id;
+                        return (
+                          <button
+                            key={b.id}
+                            type="button"
+                            onClick={() => onJumpPreviewStage(b.minStage)}
+                            title={`${b.name} (Stages ${b.minStage}–${b.maxStage})`}
+                            className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap ${
+                              active
+                                ? 'text-[#0E1218] font-semibold'
+                                : 'bg-[#0B0F16]/90 border-white/[0.09] text-[#CBD5E1] hover:border-white/30'
+                            }`}
+                            style={
+                              active
+                                ? { backgroundColor: b.hudAccent, borderColor: b.hudAccent }
+                                : undefined
+                            }
+                          >
+                            Stg {b.minStage} · {b.name.split(' ')[0]}
+                          </button>
+                        );
+                      })}
                 </div>
               </div>
 

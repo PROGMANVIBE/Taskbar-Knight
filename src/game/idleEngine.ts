@@ -38,9 +38,11 @@ import {
   getBiomeForStage,
   getCritTierVisual,
   getEnemiesForStage,
+  getGiganticBossForStage,
   getRelicBulkCostBn,
   getSkillPointBulkCostBn,
   getSwordDamageMultiplier,
+  GiganticBossDef,
   MAX_FORGE_LEVEL,
   PrimaryWingId,
   rollWeightedGearDrop,
@@ -78,6 +80,10 @@ export interface ActiveEnemy {
   xpReward: BigNum;
   isMiniBoss: boolean;
   isBoss: boolean;
+  isGiganticBoss?: boolean;
+  giganticBossDef?: GiganticBossDef;
+  bossStrikeCount?: number;
+  bossAttackFlash?: number;
   attackCooldown: number;
   hitFlashTimer: number;
   dead: boolean;
@@ -270,6 +276,7 @@ export interface LiveSimulationState {
   lastClearRecord: StageClearRecord | null;
   pendingOfflineReport: OfflineReport | null;
   eventLog: string[];
+  bossImpactShake: number;
   time: number;
 }
 
@@ -847,6 +854,7 @@ export class TaskbarKnightEngine {
           : []),
         'Entered Stage ' + snapshot.stage + ' · ' + getBiomeForStage(snapshot.stage).name,
       ],
+      bossImpactShake: 0,
       time: 0,
     };
 
@@ -899,7 +907,8 @@ export class TaskbarKnightEngine {
     this.state.stageWidth = w;
     this.state.heroX = Math.max(16, Math.min(w - 28, this.state.heroX * scale));
     for (const enemy of this.state.enemies) {
-      enemy.x = Math.max(48, Math.min(w - 40, Math.floor(enemy.x * scale)));
+      const rightPad = enemy.isGiganticBoss ? 138 : 40;
+      enemy.x = Math.max(48, Math.min(w - rightPad, Math.floor(enemy.x * scale)));
     }
     for (const chest of this.state.chests) {
       chest.x = Math.max(36, Math.min(w - 40, Math.floor(chest.x * scale)));
@@ -938,15 +947,58 @@ export class TaskbarKnightEngine {
     this.state.heroDeathTimer = 0;
 
     // Denser, action-packed stage with 11 biome-specific enemies (+4 more than before)
+    const giganticBoss = getGiganticBossForStage(s);
     const encounterCount = 11;
     const usableStart = 104;
-    const usableEnd = Math.max(360, w - 70);
+    // Leave generous right-side room when a colossal 200px biome boss anchors the end of the stage
+    const usableEnd = giganticBoss ? Math.max(380, w - 138) : Math.max(360, w - 70);
     const step = (usableEnd - usableStart) / (encounterCount - 1);
     const regularPool = pool.length > 1 ? pool.slice(0, pool.length - 1) : pool;
 
     for (let i = 0; i < encounterCount; i++) {
       const isMiniBoss = i === 5;
       const isBoss = i === encounterCount - 1;
+      const isGigantic = isBoss && Boolean(giganticBoss);
+
+      if (isGigantic && giganticBoss) {
+        const templateDef = pool[pool.length - 1];
+        const titanEnemyDef: EnemyDef = {
+          ...templateDef,
+          name: `${giganticBoss.name}, ${giganticBoss.title}`,
+          ranged: false,
+          rangePx: 64,
+          hovering: giganticBoss.hovering,
+          hpFactor: 1,
+          atkFactor: 1,
+          xpFactor: 1,
+          attackInterval: giganticBoss.attackInterval,
+          primaryColor: giganticBoss.primaryColor,
+          secondaryColor: giganticBoss.secondaryColor,
+          accentColor: giganticBoss.accentColor,
+          size: 24,
+        };
+        const maxHp = bnMulNum(baseHp, giganticBoss.hpMultiplier);
+        this.state.enemies.push({
+          uid: this.nextUid(),
+          def: titanEnemyDef,
+          x: Math.floor(usableEnd),
+          hp: { ...maxHp },
+          maxHp,
+          atk: bnMulNum(baseAtk, giganticBoss.atkMultiplier),
+          xpReward: bnMulNum(baseXp, giganticBoss.xpMultiplier),
+          isMiniBoss: false,
+          isBoss: true,
+          isGiganticBoss: true,
+          giganticBossDef: giganticBoss,
+          bossStrikeCount: 0,
+          bossAttackFlash: 0,
+          attackCooldown: 1.05,
+          hitFlashTimer: 0,
+          dead: false,
+        });
+        continue;
+      }
+
       const def = isBoss
         ? pool[pool.length - 1]
         : isMiniBoss
@@ -972,6 +1024,12 @@ export class TaskbarKnightEngine {
         hitFlashTimer: 0,
         dead: false,
       });
+    }
+
+    if (giganticBoss) {
+      this.pushLog(
+        `Colossal Boss Stage ${s}: ${giganticBoss.name}, ${giganticBoss.title} guards the realm!`
+      );
     }
 
     // Bonus Fortune chest along path
@@ -1013,6 +1071,7 @@ export class TaskbarKnightEngine {
     if (st.heroHitFlash > 0) st.heroHitFlash = Math.max(0, st.heroHitFlash - dt);
     if (st.immortalBastionCd > 0) st.immortalBastionCd = Math.max(0, st.immortalBastionCd - dt);
     if (st.frenzyTimer > 0) st.frenzyTimer = Math.max(0, st.frenzyTimer - dt);
+    if (st.bossImpactShake > 0) st.bossImpactShake = Math.max(0, st.bossImpactShake - dt);
 
     // Floating damage/loot texts
     for (let i = st.floatingTexts.length - 1; i >= 0; i--) {
@@ -1094,9 +1153,10 @@ export class TaskbarKnightEngine {
       wave.x += wave.vx * dt;
       for (const enemy of st.enemies) {
         if (enemy.dead) continue;
+        const hitRadius = enemy.isGiganticBoss ? 48 : 26;
         if (
           !wave.hitEnemyUids.includes(enemy.uid) &&
-          Math.abs(wave.x - enemy.x) <= 26
+          Math.abs(wave.x - enemy.x) <= hitRadius
         ) {
           const hitIndex = wave.hitEnemyUids.length;
           wave.hitEnemyUids.push(enemy.uid);
@@ -1155,12 +1215,16 @@ export class TaskbarKnightEngine {
 
     // Locate closest living enemy ahead
     const target = st.enemies.find((e) => !e.dead);
-    const inMeleeRange = target ? target.x - st.heroX <= 32 : false;
+    const engageDist = target?.isGiganticBoss ? 64 : 32;
+    const inMeleeRange = target ? target.x - st.heroX <= engageDist : false;
 
     // Ranged enemies fire projectiles when hero enters range
     for (const enemy of st.enemies) {
       if (enemy.dead) continue;
       if (enemy.hitFlashTimer > 0) enemy.hitFlashTimer = Math.max(0, enemy.hitFlashTimer - dt);
+      if (enemy.bossAttackFlash && enemy.bossAttackFlash > 0) {
+        enemy.bossAttackFlash = Math.max(0, enemy.bossAttackFlash - dt);
+      }
 
       const dist = enemy.x - st.heroX;
       if (enemy.def.ranged && dist <= enemy.def.rangePx && dist > 32) {
@@ -1211,11 +1275,42 @@ export class TaskbarKnightEngine {
         this.performHeroStrike(target);
       }
 
+      // Active combat grit during colossal boss duels so vitality/shield sustain a true back-and-forth clash
+      if (target.isGiganticBoss) {
+        const duelHeal = bnMulNum(d.regenPerSec, 0.35 * dt);
+        st.heroHp = bnAdd(st.heroHp, duelHeal);
+        if (bnGte(st.heroHp, d.maxHp)) st.heroHp = { ...d.maxHp };
+        if (d.maxShield.m > 0) {
+          const duelShield = bnMulNum(d.maxShield, 0.06 * dt);
+          st.heroShield = bnAdd(st.heroShield, duelShield);
+          if (bnGte(st.heroShield, d.maxShield)) st.heroShield = { ...d.maxShield };
+        }
+      }
+
       if (!target.dead) {
         target.attackCooldown -= dt;
         if (target.attackCooldown <= 0) {
           target.attackCooldown = target.def.attackInterval;
-          this.damageHero(target.atk, target);
+          if (target.isGiganticBoss && target.giganticBossDef) {
+            target.bossStrikeCount = (target.bossStrikeCount ?? 0) + 1;
+            const isSignature = target.bossStrikeCount % 3 === 0;
+            target.bossAttackFlash = isSignature ? 0.34 : 0.22;
+            st.bossImpactShake = isSignature ? 0.22 : 0.13;
+            soundFx.playBossHit(isSignature);
+            const swingDmg = isSignature ? bnMulNum(target.atk, 1.15) : target.atk;
+            if (isSignature) {
+              this.pushFloat(
+                target.x - 16,
+                -22,
+                target.giganticBossDef.signatureAttackName,
+                target.giganticBossDef.accentColor,
+                2
+              );
+            }
+            this.damageHero(swingDmg, target);
+          } else {
+            this.damageHero(target.atk, target);
+          }
         }
       }
     } else {
@@ -1372,8 +1467,14 @@ export class TaskbarKnightEngine {
   ) {
     if (enemy.dead) return;
     enemy.hp = bnSub(enemy.hp, amount);
-    enemy.hitFlashTimer = 0.1;
-    this.pushFloat(enemy.x + 4, 34, label, color, critTier);
+    enemy.hitFlashTimer = enemy.isGiganticBoss ? 0.09 : 0.1;
+    const floatX = enemy.isGiganticBoss
+      ? enemy.x - 18 + ((this.uidCounter * 17) % 36)
+      : enemy.x + 4;
+    const floatY = enemy.isGiganticBoss
+      ? -18 + ((this.uidCounter * 13) % 34)
+      : 34;
+    this.pushFloat(floatX, floatY, label, color, critTier);
 
     if (enemy.hp.m <= 0) {
       enemy.dead = true;
@@ -1395,6 +1496,33 @@ export class TaskbarKnightEngine {
       this.pushFloat(st.heroX + 8, 16, '2x XP!', '#34D399');
     }
     this.grantXp(xpGain);
+
+    if (enemy.isGiganticBoss && enemy.giganticBossDef) {
+      soundFx.playBossVictory();
+      this.pushFloat(enemy.x - 14, -26, 'TITAN SLAIN!', '#FDE047', 3);
+      this.pushLog(
+        `Vanquished ${enemy.giganticBossDef.name}, ${enemy.giganticBossDef.title}! Dropped 2 Gilded Titan Chests.`
+      );
+      const c1 = Math.max(40, Math.min(st.stageWidth - 74, enemy.x - 22));
+      const c2 = Math.max(66, Math.min(st.stageWidth - 46, enemy.x + 8));
+      st.chests.push(
+        {
+          uid: this.nextUid(),
+          x: c1,
+          isGilded: true,
+          opened: false,
+          openProgress: 0,
+        },
+        {
+          uid: this.nextUid(),
+          x: c2,
+          isGilded: true,
+          opened: false,
+          openProgress: 0,
+        }
+      );
+      return;
+    }
 
     // Spawn loot chest after mini-bosses & bosses, plus Fortune chance on regular foes
     const regularChestChance = Math.min(0.45, 0.08 * d.chestRateMultiplier);
@@ -1421,6 +1549,16 @@ export class TaskbarKnightEngine {
     const minChip = bnMulNum(rawIncoming, 0.12);
     const baseTaken = bnGte(afterArmor, minChip) ? afterArmor : minChip;
     let finalDmg = bnMulNum(baseTaken, 1 - d.damageReduction);
+
+    // Gigantic Boss anti-one-shot cap: keeps damage marginally higher while ensuring back-and-forth trading
+    if (attacker?.isGiganticBoss) {
+      const heavyOverlevelThreshold = bnMulNum(d.maxHp, 0.85);
+      const maxCapRatio = bnGte(finalDmg, heavyOverlevelThreshold) ? 0.28 : 0.22;
+      const capDmg = bnMulNum(d.maxHp, maxCapRatio);
+      if (bnGte(finalDmg, capDmg)) {
+        finalDmg = capDmg;
+      }
+    }
 
     if (d.thornsPct > 0 && attacker && !attacker.dead) {
       const reflected = bnMulNum(rawIncoming, d.thornsPct);

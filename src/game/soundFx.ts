@@ -95,6 +95,23 @@ class SoundFxEngine {
     this.playTone(180, 0.25, 'sawtooth', 0.04, 70, 0.14);
   }
 
+  playBossHit(isSignature = false) {
+    if (isSignature) {
+      this.playTone(135, 0.22, 'sawtooth', 0.065, 48, 0);
+      this.playTone(95, 0.28, 'triangle', 0.07, 36, 0.04);
+    } else {
+      this.playTone(150, 0.14, 'sawtooth', 0.05, 65, 0);
+      this.playTone(110, 0.16, 'triangle', 0.045, 52, 0.02);
+    }
+  }
+
+  playBossVictory() {
+    const notes = [392.0, 493.88, 587.33, 783.99, 1046.5];
+    notes.forEach((n, idx) => {
+      this.playTone(n, 0.22, 'triangle', 0.07, undefined, idx * 0.09);
+    });
+  }
+
   playClick() {
     this.playTone(620, 0.04, 'sine', 0.035, 740);
   }

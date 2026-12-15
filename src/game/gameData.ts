@@ -2972,6 +2972,238 @@ export function getEnemiesForStage(stage: number): EnemyDef[] {
 }
 
 // ============================================================================
+// 10 GIGANTIC BIOME TITAN BOSSES (EVERY 10 STAGES · UP TO 200PX HEIGHT)
+// Massive HP (26x-34x base) + Marginal ATK (1.28x-1.42x base) for back-and-forth duels
+// ============================================================================
+
+export type GiganticBossArchetypeId =
+  | 'elder_briar_colossus'
+  | 'ossuary_dread_titan'
+  | 'abyssal_kraken_sovereign'
+  | 'chronogear_behemoth'
+  | 'celestial_seraph_archon'
+  | 'prismatic_geode_wyrm'
+  | 'pestilence_hydra_sovereign'
+  | 'bloodmoon_nosferatu_lord'
+  | 'temporal_pendulum_colossus'
+  | 'eclipse_omega_sovereign';
+
+export interface GiganticBossDef {
+  id: GiganticBossArchetypeId;
+  biomeId: string;
+  milestoneStage: number;
+  name: string;
+  title: string;
+  signatureAttackName: string;
+  heightPx: number; // Sprite height above groundY (up to 182px + 16px ground = 198px <= 200px)
+  hpMultiplier: number; // Much, much higher than regular foes (26x-34x baseHp)
+  atkMultiplier: number; // Marginally higher than typical foes (1.28x-1.42x baseAtk)
+  xpMultiplier: number;
+  attackInterval: number; // Deliberate heavy cadence for back-and-forth trading
+  hovering: boolean;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  glowColor: string;
+}
+
+export const GIGANTIC_BOSSES: GiganticBossDef[] = [
+  {
+    id: 'elder_briar_colossus',
+    biomeId: 'dark_forest',
+    milestoneStage: 10,
+    name: 'Sylvan Dreadwood',
+    title: 'Ancient Briar Colossus',
+    signatureAttackName: 'BRIAR SLAM!',
+    heightPx: 168,
+    hpMultiplier: 26,
+    atkMultiplier: 1.28,
+    xpMultiplier: 16,
+    attackInterval: 2.15,
+    hovering: false,
+    primaryColor: '#4A3426',
+    secondaryColor: '#1B4332',
+    accentColor: '#52D18A',
+    glowColor: '#34D399',
+  },
+  {
+    id: 'ossuary_dread_titan',
+    biomeId: 'undead_wastes',
+    milestoneStage: 20,
+    name: 'Marrowking Vaelor',
+    title: 'Ossuary Dread Titan',
+    signatureAttackName: 'SOUL CLEAVE!',
+    heightPx: 172,
+    hpMultiplier: 27,
+    atkMultiplier: 1.3,
+    xpMultiplier: 17,
+    attackInterval: 2.1,
+    hovering: false,
+    primaryColor: '#D6D3D1',
+    secondaryColor: '#3B2F4A',
+    accentColor: '#C084FC',
+    glowColor: '#A855F7',
+  },
+  {
+    id: 'abyssal_kraken_sovereign',
+    biomeId: 'coral_abyss',
+    milestoneStage: 30,
+    name: 'Charybdis Prime',
+    title: 'Abyssal Coral Kraken',
+    signatureAttackName: 'TIDAL CRUSH!',
+    heightPx: 174,
+    hpMultiplier: 28,
+    atkMultiplier: 1.32,
+    xpMultiplier: 18,
+    attackInterval: 2.05,
+    hovering: false,
+    primaryColor: '#0F766E',
+    secondaryColor: '#134E4A',
+    accentColor: '#F472B6',
+    glowColor: '#2DD4BF',
+  },
+  {
+    id: 'chronogear_behemoth',
+    biomeId: 'clockwork_citadel',
+    milestoneStage: 40,
+    name: 'Aethelgard MK-X',
+    title: 'Brass Foundry Behemoth',
+    signatureAttackName: 'PISTON SMASH!',
+    heightPx: 176,
+    hpMultiplier: 29,
+    atkMultiplier: 1.34,
+    xpMultiplier: 18.5,
+    attackInterval: 2.2,
+    hovering: false,
+    primaryColor: '#B47B32',
+    secondaryColor: '#3F4652',
+    accentColor: '#FDE047',
+    glowColor: '#F59E0B',
+  },
+  {
+    id: 'celestial_seraph_archon',
+    biomeId: 'astral_plane',
+    milestoneStage: 50,
+    name: 'Aurelion',
+    title: 'Astral Constellation Archon',
+    signatureAttackName: 'STARFALL!',
+    heightPx: 178,
+    hpMultiplier: 30,
+    atkMultiplier: 1.35,
+    xpMultiplier: 19,
+    attackInterval: 2.0,
+    hovering: true,
+    primaryColor: '#4338CA',
+    secondaryColor: '#1E1B4B',
+    accentColor: '#7DD3FC',
+    glowColor: '#818CF8',
+  },
+  {
+    id: 'prismatic_geode_wyrm',
+    biomeId: 'crystal_caverns',
+    milestoneStage: 60,
+    name: 'Vespera',
+    title: 'Shattered Prism Leviathan',
+    signatureAttackName: 'PRISM SHATTER!',
+    heightPx: 178,
+    hpMultiplier: 31,
+    atkMultiplier: 1.36,
+    xpMultiplier: 19.5,
+    attackInterval: 2.05,
+    hovering: false,
+    primaryColor: '#7E22CE',
+    secondaryColor: '#312E81',
+    accentColor: '#67E8F9',
+    glowColor: '#22D3EE',
+  },
+  {
+    id: 'pestilence_hydra_sovereign',
+    biomeId: 'plague_bog',
+    milestoneStage: 70,
+    name: 'Malakor',
+    title: 'Blightmire Hydra Behemoth',
+    signatureAttackName: 'VENOM DELUGE!',
+    heightPx: 176,
+    hpMultiplier: 32,
+    atkMultiplier: 1.38,
+    xpMultiplier: 20,
+    attackInterval: 1.98,
+    hovering: false,
+    primaryColor: '#3F6212',
+    secondaryColor: '#1A2E05',
+    accentColor: '#BEF264',
+    glowColor: '#A3E635',
+  },
+  {
+    id: 'bloodmoon_nosferatu_lord',
+    biomeId: 'bloodmoon_keep',
+    milestoneStage: 80,
+    name: 'Lord Carmine',
+    title: 'Bloodmoon Dread Sovereign',
+    signatureAttackName: 'BLOOD NOVA!',
+    heightPx: 180,
+    hpMultiplier: 33,
+    atkMultiplier: 1.39,
+    xpMultiplier: 21,
+    attackInterval: 1.95,
+    hovering: true,
+    primaryColor: '#991B1B',
+    secondaryColor: '#1C090D',
+    accentColor: '#FB7185',
+    glowColor: '#F43F5E',
+  },
+  {
+    id: 'temporal_pendulum_colossus',
+    biomeId: 'chrono_foundry',
+    milestoneStage: 90,
+    name: 'Chronos Prime',
+    title: 'Shattered Hourglass Colossus',
+    signatureAttackName: 'CHRONO PULSE!',
+    heightPx: 180,
+    hpMultiplier: 33.5,
+    atkMultiplier: 1.4,
+    xpMultiplier: 21.5,
+    attackInterval: 2.0,
+    hovering: true,
+    primaryColor: '#D97706',
+    secondaryColor: '#1E1B4B',
+    accentColor: '#FEF08A',
+    glowColor: '#FBBF24',
+  },
+  {
+    id: 'eclipse_omega_sovereign',
+    biomeId: 'eclipse_throne',
+    milestoneStage: 100,
+    name: 'Sol-Umbra',
+    title: 'Eternal Eclipse Sovereign',
+    signatureAttackName: 'ECLIPSE JUDGMENT!',
+    heightPx: 182,
+    hpMultiplier: 35,
+    atkMultiplier: 1.42,
+    xpMultiplier: 24,
+    attackInterval: 1.95,
+    hovering: true,
+    primaryColor: '#18181B',
+    secondaryColor: '#312E81',
+    accentColor: '#FDE047',
+    glowColor: '#FACC15',
+  },
+];
+
+export function isGiganticBossStage(stage: number): boolean {
+  return stage >= 10 && stage % 10 === 0;
+}
+
+export function getGiganticBossForStage(stage: number): GiganticBossDef | null {
+  if (!isGiganticBossStage(stage)) return null;
+  const biome = getBiomeForStage(stage);
+  const byBiome = GIGANTIC_BOSSES.find((b) => b.biomeId === biome.id);
+  if (byBiome) return byBiome;
+  const idx = (Math.floor(stage / 10) - 1) % GIGANTIC_BOSSES.length;
+  return GIGANTIC_BOSSES[Math.max(0, idx)];
+}
+
+// ============================================================================
 // ONE GIGANTIC INTERCONNECTED SKILL TREE (176 NODES, HYBRID BRIDGES & TRADE-OFFS)
 // Single Origin ("Knight Awakening") -> Sprawling 4-Wing Web + Cross-Wing Pacts
 // All 4 Playstyle Ultimates + 3 Hybrid Apex Ultimates sit strictly at the very end!
