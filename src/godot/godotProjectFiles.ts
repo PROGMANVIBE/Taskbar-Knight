@@ -509,7 +509,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           lfs: true
 
@@ -526,7 +526,7 @@ jobs:
           godot --headless --verbose --export-release "Windows Desktop" build/windows/TaskbarKnight.exe
 
       - name: Upload Windows Build Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: TaskbarKnight-Windows-x64
           path: build/windows/TaskbarKnight.exe
@@ -542,7 +542,7 @@ jobs:
 
     steps:
       - name: Download Windows Build Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: TaskbarKnight-Windows-x64
           path: release-assets
@@ -553,10 +553,10 @@ jobs:
           ls -lh ./TaskbarKnight.exe
 
       - name: Attach TaskbarKnight.exe to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          token: \${{ secrets.GITHUB_TOKEN }}
-          files: TaskbarKnight.exe
+        env:
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: \${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" ./TaskbarKnight.exe --repo "$GITHUB_REPOSITORY" --clobber
 `,
     },
     {

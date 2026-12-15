@@ -15,21 +15,22 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: '22'
+          node-version: '24'
+          package-manager-cache: false
 
       - name: Install Dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps --no-audit --no-fund
 
       - name: Export Godot 4.3 Project Files
         run: npx tsx scripts/export-godot-project.ts godot-build
 
       - name: Upload Generated Godot Project
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: godot-project-source
           path: godot-build
@@ -44,7 +45,7 @@ jobs:
 
     steps:
       - name: Download Generated Godot Project
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: godot-project-source
           path: godot-build
@@ -61,7 +62,7 @@ jobs:
           ls -lh "${GITHUB_WORKSPACE}/build/windows/TaskbarKnight.exe"
 
       - name: Upload Windows Executable Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: TaskbarKnight-Windows-x64
           path: build/windows/TaskbarKnight.exe
@@ -77,7 +78,7 @@ jobs:
 
     steps:
       - name: Download Windows Executable Artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: TaskbarKnight-Windows-x64
           path: release-assets
@@ -88,7 +89,7 @@ jobs:
           ls -lh ./TaskbarKnight.exe
 
       - name: Attach TaskbarKnight.exe to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          files: TaskbarKnight.exe
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" ./TaskbarKnight.exe --repo "$GITHUB_REPOSITORY" --clobber
