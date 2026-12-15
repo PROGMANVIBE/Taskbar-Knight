@@ -277,7 +277,7 @@ func _draw() -> void:
 
 \tvar frames: SpriteFrames = SpriteFactory.build_hero_sprite_frames(armor_tier)
 \tvar f_count := maxi(1, frames.get_frame_count("idle"))
-\tvar frame_idx := int(floor(_time * 4.5 + float(armor_tier) * 0.5)) % f_count
+\tvar frame_idx := floori(_time * 4.5 + float(armor_tier) * 0.5) % f_count
 \tvar tex: Texture2D = frames.get_frame_texture("idle", frame_idx)
 \tif tex:
 \t\tvar draw_sz := minf(w, h) - 6.0
@@ -1029,8 +1029,8 @@ func _update_live_hero_metrics() -> void:
 \t\t_unspent_pts_lbl.text = "Unspent Points: %d  ·  +2 on Level-Up & Deathless Stage Clear" % GameEngine.stat_points
 
 \tvar cc := GameEngine.get_crit_chance()
-\tvar cc_pct := int(round(cc * 100.0))
-\tvar base_t := int(floor(cc))
+\tvar cc_pct := roundi(cc * 100.0)
+\tvar base_t := floori(cc)
 \tvar tier_tag := ("T%d->T%d" % [base_t, base_t + 1]) if (cc - float(base_t) > 0.001) else ("T%d" % base_t)
 
 \tif _stat_val_labels.has("str"):
@@ -1772,7 +1772,7 @@ func _build_settings_tab(parent: VBoxContainer) -> void:
 \tdh_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 \tdhead.add_child(dh_left)
 \tdh_left.add_child(_make_label("Display & Monitor Selection", 15, COL_TEXT, true))
-\tvar disp_desc := _make_label("Choose which monitor runs the 100px taskbar overlay. The game automatically resizes to match the full usable width of the selected screen (and also auto-adapts if moved with Win + Shift + Arrow).", 11, COL_TEXT_MUTED)
+\tvar disp_desc := _make_label("Choose which monitor runs the 100px taskbar overlay. The game automatically resizes to match the full usable width of the selected screen. Shortcuts while focused: Ctrl+Shift+Left/Right (switch monitor), F1 (Command Hub), F2 (Display Settings).", 11, COL_TEXT_MUTED)
 \tdisp_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 \tdh_left.add_child(disp_desc)
 

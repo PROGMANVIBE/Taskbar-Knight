@@ -55,6 +55,16 @@ jobs:
           mkdir -v -p ~/.local/share/godot/export_templates/
           mv /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/
 
+      - name: Validate GDScript Compilation (Fail on Parse Errors)
+        run: |
+          godot --headless --path "${GITHUB_WORKSPACE}/godot-build" --import --quit || true
+          godot --headless --path "${GITHUB_WORKSPACE}/godot-build" --quit > godot_check.log 2>&1 || true
+          cat godot_check.log
+          if grep -Eq "Parse Error|SCRIPT ERROR" godot_check.log; then
+            echo "GDScript parse/compile error detected! Aborting release export."
+            exit 1
+          fi
+
       - name: Export Standalone Windows Executable (Embedded PCK)
         run: |
           mkdir -v -p "${GITHUB_WORKSPACE}/build/windows"

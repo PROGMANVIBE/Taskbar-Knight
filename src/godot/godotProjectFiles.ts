@@ -208,7 +208,7 @@ var _enemy_cache: Dictionary = {}
 var _boss_cache: Dictionary = {}
 
 func get_biome_for_stage(stage: int) -> Dictionary:
-\tvar idx := int(floor(float(max(0, stage - 1)) / 5.0)) % BIOMES.size()
+\tvar idx := floori(float(maxi(0, stage - 1)) / 5.0) % BIOMES.size()
 \treturn BIOMES[idx]
 
 func is_gigantic_boss_stage(stage: int) -> bool:
@@ -244,8 +244,8 @@ func get_sword_dmg_mult(tier: int, forge_level: float) -> float:
 \treturn pow(SWORD_FORGE_STEP, FORGE_TIER_EQUIV * float(tier) + forge_level)
 
 func _fill_rect(img: Image, x: int, y: int, w: int, h: int, col: Color) -> void:
-\tfor py in range(max(0, y), min(img.get_height(), y + h)):
-\t\tfor px in range(max(0, x), min(img.get_width(), x + w)):
+\tfor py in range(maxi(0, y), mini(img.get_height(), y + h)):
+\t\tfor px in range(maxi(0, x), mini(img.get_width(), x + w)):
 \t\t\timg.set_pixel(px, py, col)
 
 func build_hero_sprite_frames(armor_tier: int) -> SpriteFrames:
@@ -587,6 +587,7 @@ window/subwindows/embed_subwindows=false
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 viewport/transparent_background=true
+environment/defaults/default_clear_color=Color(0, 0, 0, 0)
 textures/canvas_textures/default_texture_filter=0
 `,
     },
@@ -675,6 +676,16 @@ jobs:
       - name: Create Build Output Directory
         run: mkdir -v -p build/windows
 
+      - name: Validate GDScript Compilation (Fail on Parse Errors)
+        run: |
+          godot --headless --import --quit || true
+          godot --headless --quit > godot_check.log 2>&1 || true
+          cat godot_check.log
+          if grep -Eq "Parse Error|SCRIPT ERROR" godot_check.log; then
+            echo "GDScript parse/compile error detected! Aborting export."
+            exit 1
+          fi
+
       - name: Export Standalone Windows Executable (Embedded PCK)
         run: |
           godot --headless --verbose --export-release "Windows Desktop" build/windows/TaskbarKnight.exe
@@ -717,7 +728,7 @@ jobs:
       path: 'scenes/Main.tscn',
       language: 'ini',
       summary: 'Root Godot 4.3 scene for the 100px overlay mounting scaled HeroSprite (1.65x), SwordAura shader, particles, and unified PopupWindowManager.',
-      content: `[gd_scene load_steps=4 format=3 uid="uid://taskbarknightmain"]
+      content: `[gd_scene load_steps=5 format=3 uid="uid://taskbarknightmain"]
 
 [ext_resource type="Script" path="res://scripts/OverlayManager.gd" id="1_overlay"]
 [ext_resource type="Shader" path="res://shaders/sword_aura.gdshader" id="2_shader"]
@@ -789,12 +800,20 @@ var _skyline_timer: float = 0.0
 
 func _ready() -> void:
 \tget_tree().root.transparent_bg = true
-\tDisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
-\tDisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_TRANSPARENT, true)
+\tDisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+\tif not DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_BORDERLESS):
+\t\tDisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, true)
+\tif not DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_TRANSPARENT):
+\t\tDisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_TRANSPARENT, true)
 \tDisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP, GameEngine.always_on_top)
 \tGameEngine.display_settings_changed.connect(_on_display_settings_changed)
 \t_apply_screen_dock(_resolve_desired_screen(), true)
 \t_sync_hero_visuals()
+\t_apply_passthrough_mode(true)
+\tcall_deferred("_post_ready_dock")
+
+func _post_ready_dock() -> void:
+\t_apply_screen_dock(_resolve_desired_screen(), true)
 \t_apply_passthrough_mode(true)
 
 func _resolve_desired_screen() -> int:
@@ -810,6 +829,8 @@ func _get_screen_usable_rect(screen_idx: int) -> Rect2i:
 \tvar usable := DisplayServer.screen_get_usable_rect(screen_idx)
 \tif usable.size.x <= 0 or usable.size.y <= 0:
 \t\tusable = Rect2i(DisplayServer.screen_get_position(screen_idx), DisplayServer.screen_get_size(screen_idx))
+\tif usable.size.x <= 0 or usable.size.y <= 0:
+\t\tusable = Rect2i(0, 0, 1920, 1040)
 \treturn usable
 
 func _on_display_settings_changed() -> void:
@@ -817,13 +838,25 @@ func _on_display_settings_changed() -> void:
 \t_apply_screen_dock(_resolve_desired_screen(), true)
 \t_apply_passthrough_mode(true)
 
+func _cycle_monitor(step: int) -> void:
+\tvar sc := maxi(1, DisplayServer.get_screen_count())
+\tif sc <= 1:
+\t\t_apply_screen_dock(0, true)
+\t\treturn
+\tvar cur := _docked_screen if _docked_screen >= 0 else _resolve_desired_screen()
+\tvar next_idx := posmod(cur + step, sc)
+\tGameEngine.set_target_screen(next_idx)
+
 func _apply_screen_dock(screen_idx: int, force: bool = false) -> void:
 \tvar sc := maxi(1, DisplayServer.get_screen_count())
 \tvar clamped_idx := clampi(screen_idx, 0, sc - 1)
 \tvar usable_rect := _get_screen_usable_rect(clamped_idx)
 \tvar target_w := maxi(640, usable_rect.size.x)
-\tvar target_h := _resolve_desired_height()
-\tvar target_pos := Vector2i(usable_rect.position.x, usable_rect.end.y - target_h)
+\tvar target_h := mini(_resolve_desired_height(), maxi(BASE_OVERLAY_HEIGHT, usable_rect.size.y))
+\tvar target_pos := Vector2i(
+\t\tusable_rect.position.x,
+\t\tmaxi(usable_rect.position.y, usable_rect.end.y - target_h)
+\t)
 \tvar cur_size := DisplayServer.window_get_size()
 \tvar cur_pos := DisplayServer.window_get_position()
 
@@ -836,12 +869,13 @@ func _apply_screen_dock(screen_idx: int, force: bool = false) -> void:
 \t_overlay_height = target_h
 \t_move_cooldown = 0.40
 
-\tDisplayServer.window_set_current_screen(clamped_idx)
+\tif DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_WINDOWED:
+\t\tDisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 \tDisplayServer.window_set_size(Vector2i(_screen_width, _overlay_height))
-\tget_window().size = Vector2i(_screen_width, _overlay_height)
 \tDisplayServer.window_set_position(target_pos)
 
 \tGameEngine.set_stage_width(float(_screen_width))
+\t_apply_passthrough_mode(true)
 \tif popup_manager and popup_manager.has_method("reposition_on_active_screen"):
 \t\tpopup_manager.reposition_on_active_screen(clamped_idx)
 
@@ -864,11 +898,14 @@ func _check_monitor_and_size(delta: float) -> void:
 \t\tSaveSystem.save_game()
 \t\treturn
 
-\t# Also re-sync if resolution / taskbar height / window size drifted
-\tvar usable_rect := _get_screen_usable_rect(maxi(0, _docked_screen))
+\t# Re-sync if resolution / taskbar height / window size / position drifted
+\tvar safe_screen := clampi(_docked_screen, 0, sc - 1)
+\tvar usable_rect := _get_screen_usable_rect(safe_screen)
 \tvar cur_size := DisplayServer.window_get_size()
-\tif usable_rect != _last_usable_rect or absi(cur_size.x - _screen_width) > 2 or absi(cur_size.y - _overlay_height) > 2:
-\t\t_apply_screen_dock(maxi(0, _docked_screen), true)
+\tvar cur_pos := DisplayServer.window_get_position()
+\tvar expected_pos := Vector2i(usable_rect.position.x, maxi(usable_rect.position.y, usable_rect.end.y - _overlay_height))
+\tif usable_rect != _last_usable_rect or absi(cur_size.x - _screen_width) > 2 or absi(cur_size.y - _overlay_height) > 2 or absi(cur_pos.x - expected_pos.x) > 4 or absi(cur_pos.y - expected_pos.y) > 4:
+\t\t_apply_screen_dock(safe_screen, true)
 
 func _process(delta: float) -> void:
 \t_hover_time += delta
@@ -926,16 +963,22 @@ func _apply_passthrough_mode(force: bool, delta: float = 0.0) -> void:
 \t\treturn
 \t_passthrough_applied_mode = 1
 \t_skyline_timer = 0.16
-\tDisplayServer.window_set_mouse_passthrough(_build_skyline_polygon())
+\tvar poly := _build_skyline_polygon()
+\tif poly.size() >= 4:
+\t\tDisplayServer.window_set_mouse_passthrough(poly)
+\telse:
+\t\tDisplayServer.window_set_mouse_passthrough(PackedVector2Array())
 
 func _build_skyline_polygon() -> PackedVector2Array:
 \tvar ground_top := float(_overlay_height - GROUND_HEIGHT - 2)
 \tvar y_off := float(_overlay_height - BASE_OVERLAY_HEIGHT)
+\tvar min_x := 1.0
+\tvar max_x := maxf(2.0, float(_screen_width) - 1.0)
 \tvar spans: Array = []
 
 \t# Hero span (stays inside bottom 100px band)
 \tvar hx := clampf(GameEngine.hero_x, 12.0, float(_screen_width - 28))
-\tspans.append([maxf(0.0, hx - 22.0), minf(float(_screen_width), hx + 34.0), y_off + 16.0])
+\tspans.append([clampf(hx - 22.0, min_x, max_x), clampf(hx + 34.0, min_x, max_x), clampf(y_off + 16.0, 2.0, ground_top - 4.0)])
 
 \t# All living enemies (Gigantic Boss uses full 200px height band)
 \tfor en in GameEngine.enemies:
@@ -944,36 +987,38 @@ func _build_skyline_polygon() -> PackedVector2Array:
 \t\tvar ex := float(en["x"])
 \t\tif bool(en.get("is_gigantic_boss", false)):
 \t\t\tvar bh := float(en.get("height_px", 174))
-\t\t\tspans.append([maxf(0.0, ex - 72.0), minf(float(_screen_width), ex + 72.0), maxf(2.0, ground_top - bh)])
+\t\t\tspans.append([clampf(ex - 72.0, min_x, max_x), clampf(ex + 72.0, min_x, max_x), clampf(ground_top - bh, 2.0, ground_top - 4.0)])
 \t\telse:
-\t\t\tspans.append([maxf(0.0, ex - 8.0), minf(float(_screen_width), ex + 52.0), y_off + 16.0])
+\t\t\tspans.append([clampf(ex - 8.0, min_x, max_x), clampf(ex + 52.0, min_x, max_x), clampf(y_off + 16.0, 2.0, ground_top - 4.0)])
 
 \t# Chests & Mana waves
 \tfor ch in GameEngine.chests:
 \t\tvar cx := float(ch["x"])
-\t\tspans.append([maxf(0.0, cx - 4.0), minf(float(_screen_width), cx + 28.0), ground_top - 30.0])
+\t\tspans.append([clampf(cx - 4.0, min_x, max_x), clampf(cx + 28.0, min_x, max_x), clampf(ground_top - 30.0, 2.0, ground_top - 4.0)])
 \tfor w in GameEngine.mana_waves:
 \t\tvar wx := float(w["x"])
-\t\tspans.append([maxf(0.0, wx - 18.0), minf(float(_screen_width), wx + 18.0), ground_top - 48.0])
+\t\tspans.append([clampf(wx - 18.0, min_x, max_x), clampf(wx + 18.0, min_x, max_x), clampf(ground_top - 48.0, 2.0, ground_top - 4.0)])
 
 \t# Trees, bushes, and rocks across screen
 \tvar spacing := 64.0
-\tvar count := int(ceil(_screen_width / spacing)) + 2
-\tvar base_idx := int(floor(GameEngine.scroll_offset / spacing))
+\tvar count := ceili(float(_screen_width) / spacing) + 2
+\tvar base_idx := floori(GameEngine.scroll_offset / spacing)
 \tvar frac := fmod(GameEngine.scroll_offset, spacing)
 \tfor i in range(-1, count):
 \t\tvar slot := base_idx + i
-\t\tvar h := fmod(abs(sin(float(slot + GameEngine.stage * 31) * 12.9898) * 43758.5453), 1.0)
-\t\tvar px := floor(float(i) * spacing - frac)
+\t\tvar h := fmod(absf(sin(float(slot + GameEngine.stage * 31) * 12.9898) * 43758.5453), 1.0)
+\t\tvar px := floorf(float(i) * spacing - frac)
 \t\tif px < -20.0 or px > float(_screen_width) + 20.0:
 \t\t\tcontinue
-\t\tvar top_y := ground_top - (44.0 if h < 0.38 else 14.0)
-\t\tspans.append([maxf(0.0, px - 2.0), minf(float(_screen_width), px + 20.0), top_y])
+\t\tvar top_y := clampf(ground_top - (44.0 if h < 0.38 else 14.0), 2.0, ground_top - 4.0)
+\t\tspans.append([clampf(px - 2.0, min_x, max_x), clampf(px + 20.0, min_x, max_x), top_y])
 
 \tspans.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
 \tvar merged: Array = []
 \tfor sp in spans:
-\t\tif merged.is_empty() or float(sp[0]) > float(merged[merged.size() - 1][1]):
+\t\tif float(sp[1]) - float(sp[0]) < 2.0:
+\t\t\tcontinue
+\t\tif merged.is_empty() or float(sp[0]) > float(merged[merged.size() - 1][1]) + 1.0:
 \t\t\tmerged.append([float(sp[0]), float(sp[1]), float(sp[2])])
 \t\telse:
 \t\t\tvar last: Array = merged[merged.size() - 1]
@@ -987,7 +1032,7 @@ func _build_skyline_polygon() -> PackedVector2Array:
 \t\tvar x0: float = seg[0]
 \t\tvar x1: float = seg[1]
 \t\tvar ty: float = seg[2]
-\t\tif x1 - x0 < 2.0:
+\t\tif x1 - x0 < 2.0 or ty >= ground_top - 2.0:
 \t\t\tcontinue
 \t\tpoly.append(Vector2(x0, ground_top))
 \t\tpoly.append(Vector2(x0, ty))
@@ -1003,6 +1048,16 @@ func _unhandled_input(event: InputEvent) -> void:
 \t\t\tpopup_manager.toggle_main_window("hero")
 \t\telif event.button_index == MOUSE_BUTTON_RIGHT:
 \t\t\tpopup_manager.toggle_main_window("skills")
+\telif event is InputEventKey and event.pressed and not event.echo:
+\t\tif event.keycode == KEY_F1 or event.keycode == KEY_TAB:
+\t\t\tpopup_manager.toggle_main_window("hero")
+\t\telif event.keycode == KEY_F2:
+\t\t\tpopup_manager.toggle_main_window("settings")
+\t\telif (event.ctrl_pressed or event.alt_pressed) and event.shift_pressed:
+\t\t\tif event.keycode == KEY_LEFT:
+\t\t\t\t_cycle_monitor(-1)
+\t\t\telif event.keycode == KEY_RIGHT:
+\t\t\t\t_cycle_monitor(1)
 
 func _draw() -> void:
 \tvar biome: Dictionary = SpriteFactory.get_biome_for_stage(GameEngine.stage)
@@ -1012,30 +1067,30 @@ func _draw() -> void:
 \t# 1. Far parallax biome silhouettes (stays strictly inside bottom 100px band)
 \tvar far_spacing := 120.0
 \tvar far_off := GameEngine.scroll_offset * 0.22
-\tvar far_count := int(ceil(_screen_width / far_spacing)) + 2
-\tvar far_base := int(floor(far_off / far_spacing))
+\tvar far_count := ceili(float(_screen_width) / far_spacing) + 2
+\tvar far_base := floori(far_off / far_spacing)
 \tvar far_frac := fmod(far_off, far_spacing)
 \tvar sil_col: Color = biome.get("silhouette", Color(0.14, 0.28, 0.20, 0.50))
 \tfor i in range(-1, far_count):
 \t\tvar slot := far_base + i
-\t\tvar fh := fmod(abs(sin(float(slot + GameEngine.stage * 19) * 37.719) * 9182.3), 1.0)
-\t\tvar sx := floor(float(i) * far_spacing - far_frac)
-\t\tvar sh := 18.0 + floor(fh * 16.0)
+\t\tvar fh := fmod(absf(sin(float(slot + GameEngine.stage * 19) * 37.719) * 9182.3), 1.0)
+\t\tvar sx := floorf(float(i) * far_spacing - far_frac)
+\t\tvar sh := 18.0 + floorf(fh * 16.0)
 \t\tdraw_rect(Rect2(sx, ground_y - sh, 62, sh), sil_col)
 \t\tdraw_rect(Rect2(sx + 10, ground_y - sh - 6, 42, 6), sil_col)
 \t\tdraw_rect(Rect2(sx + 20, ground_y - sh - 10, 22, 4), sil_col)
 
 \t# 2. Midground biome landmarks (trees, shrubs, rocks — strictly within bottom 100px)
 \tvar spacing := 64.0
-\tvar count := int(ceil(_screen_width / spacing)) + 2
-\tvar base_idx := int(floor(GameEngine.scroll_offset / spacing))
+\tvar count := ceili(float(_screen_width) / spacing) + 2
+\tvar base_idx := floori(GameEngine.scroll_offset / spacing)
 \tvar frac := fmod(GameEngine.scroll_offset, spacing)
 \tfor i in range(-1, count):
 \t\tvar slot := base_idx + i
-\t\tvar h := fmod(abs(sin(float(slot + GameEngine.stage * 31) * 12.9898) * 43758.5453), 1.0)
-\t\tvar px := floor(float(i) * spacing - frac + (h * 18.0 - 9.0))
+\t\tvar h := fmod(absf(sin(float(slot + GameEngine.stage * 31) * 12.9898) * 43758.5453), 1.0)
+\t\tvar px := floorf(float(i) * spacing - frac + (h * 18.0 - 9.0))
 \t\tif h < 0.40:
-\t\t\tvar th := 28.0 + floor(h * 20.0)
+\t\t\tvar th := 28.0 + floorf(h * 20.0)
 \t\t\tdraw_rect(Rect2(px + 6, ground_y - 16, 4, 16), biome["trunk"])
 \t\t\tdraw_rect(Rect2(px, ground_y - th + 10, 16, 10), biome["leaf"])
 \t\t\tdraw_rect(Rect2(px + 2, ground_y - th + 4, 12, 7), biome["leaf"])
@@ -1056,13 +1111,13 @@ func _draw() -> void:
 \tdraw_rect(Rect2(0, ground_y + 8, _screen_width, 8), biome["deep"])
 
 \tvar tile_w := 14.0
-\tvar tile_count := int(ceil(_screen_width / tile_w)) + 2
-\tvar tile_base := int(floor(GameEngine.scroll_offset / tile_w))
+\tvar tile_count := ceili(float(_screen_width) / tile_w) + 2
+\tvar tile_base := floori(GameEngine.scroll_offset / tile_w)
 \tvar tile_frac := fmod(GameEngine.scroll_offset, tile_w)
 \tfor i in range(tile_count):
 \t\tvar ts := tile_base + i
-\t\tvar th := fmod(abs(sin(float(ts + GameEngine.stage * 17) * 78.233) * 12345.67), 1.0)
-\t\tvar gx := floor(float(i) * tile_w - tile_frac)
+\t\tvar th := fmod(absf(sin(float(ts + GameEngine.stage * 17) * 78.233) * 12345.67), 1.0)
+\t\tvar gx := floorf(float(i) * tile_w - tile_frac)
 \t\tif th > 0.42:
 \t\t\tdraw_rect(Rect2(gx + 2, ground_y - 2, 2, 2), biome["accent"])
 \t\t\tdraw_rect(Rect2(gx + 5, ground_y - 1, 4, 2), biome["top"])
@@ -1147,7 +1202,7 @@ func _draw() -> void:
 \t\tdraw_rect(Rect2(bar_x, bar_y, bar_w, 30.0), Color(0.04, 0.055, 0.086, 0.90))
 \t\tdraw_rect(Rect2(bar_x, bar_y, bar_w, 30.0), alive_gigantic_boss["glow"], false, 1.0)
 \t\tvar b_title := "STG %d BOSS · %s — %s" % [GameEngine.stage, str(alive_gigantic_boss["boss_name"]).to_upper(), str(alive_gigantic_boss["boss_title"])]
-\t\tvar hp_lbl := "%s / %s (%d%%)" % [BigNumber.fmt(alive_gigantic_boss["hp"]), BigNumber.fmt(alive_gigantic_boss["max_hp"]), int(ceil(br * 100.0))]
+\t\tvar hp_lbl := "%s / %s (%d%%)" % [BigNumber.fmt(alive_gigantic_boss["hp"]), BigNumber.fmt(alive_gigantic_boss["max_hp"]), ceili(br * 100.0)]
 \t\tvar hp_sz := ThemeDB.fallback_font.get_string_size(hp_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
 \t\tdraw_string(ThemeDB.fallback_font, Vector2(bar_x + 8.0, bar_y + 13.0), b_title, HORIZONTAL_ALIGNMENT_LEFT, bar_w - hp_sz.x - 20.0, 10, alive_gigantic_boss["accent"])
 \t\tdraw_string(ThemeDB.fallback_font, Vector2(bar_x + bar_w - hp_sz.x - 8.0, bar_y + 13.0), hp_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#F8FAFC"))
@@ -1233,12 +1288,12 @@ func normalize(m: float, e: int) -> Dictionary:
 \tif m == 0.0 or is_nan(m) or is_inf(m): return { "m": 0.0, "e": 0 }
 \tvar sgn := -1.0 if m < 0.0 else 1.0
 \tvar am := absf(m)
-\tvar shift := int(floor(log(am) / log(10.0)))
+\tvar shift := floori(log(am) / log(10.0))
 \tam /= pow(10.0, float(shift))
-\tvar exp := e + shift
-\tif am >= 10.0: am /= 10.0; exp += 1
-\telif am < 1.0 and am > 0.0: am *= 10.0; exp -= 1
-\treturn { "m": sgn * am, "e": exp }
+\tvar exp_val := e + shift
+\tif am >= 10.0: am /= 10.0; exp_val += 1
+\telif am < 1.0 and am > 0.0: am *= 10.0; exp_val -= 1
+\treturn { "m": sgn * am, "e": exp_val }
 
 func add(a: Dictionary, b: Dictionary) -> Dictionary:
 \tif float(a["m"]) == 0.0: return b.duplicate()
@@ -1263,7 +1318,7 @@ func mul_num(a: Dictionary, n: float) -> Dictionary:
 func pow_bn(base: float, exp_val: float) -> Dictionary:
 \tif base <= 0.0: return { "m": 0.0, "e": 0 }
 \tvar log10_v := exp_val * (log(base) / log(10.0))
-\tvar e := int(floor(log10_v))
+\tvar e := floori(log10_v)
 \treturn normalize(pow(10.0, log10_v - float(e)), e)
 
 func gte(a: Dictionary, b: Dictionary) -> bool:
@@ -1436,22 +1491,22 @@ func get_deathless_bonus() -> int:
 \treturn 2 + int(relics.get("deathless_valor", 0))
 
 func get_xp_required(lv: int) -> Dictionary:
-\treturn BigNumber.mul_num(BigNumber.pow_bn(2.0, float(max(0, lv - 1))), 100.0)
+\treturn BigNumber.mul_num(BigNumber.pow_bn(2.0, float(maxi(0, lv - 1))), 100.0)
 
 func get_enemy_base_hp(stg: int) -> Dictionary:
-\tvar s := float(max(0, stg - 1))
+\tvar s := float(maxi(0, stg - 1))
 \tvar base := BigNumber.mul_num(BigNumber.pow_bn(1.48, s), 35.0)
 \tif s <= 10.0: return base
 \treturn BigNumber.mul(base, BigNumber.pow_bn(1.018, pow(s - 10.0, 1.42)))
 
 func get_enemy_base_atk(stg: int) -> Dictionary:
-\tvar s := float(max(0, stg - 1))
+\tvar s := float(maxi(0, stg - 1))
 \tvar base := BigNumber.mul_num(BigNumber.pow_bn(1.36, s), 5.0)
 \tif s <= 15.0: return base
 \treturn BigNumber.mul(base, BigNumber.pow_bn(1.006, pow(s - 15.0, 1.32)))
 
 func get_enemy_base_xp(stg: int) -> Dictionary:
-\tvar s := float(max(0, stg - 1))
+\tvar s := float(maxi(0, stg - 1))
 \tvar base := BigNumber.mul_num(BigNumber.pow_bn(1.44, s), 22.0)
 \tif s <= 10.0: return base
 \treturn BigNumber.mul(base, BigNumber.pow_bn(1.008, pow(s - 10.0, 1.35)))
@@ -1551,7 +1606,7 @@ func get_crit_damage() -> float:
 
 func _roll_crit_tier(chance: float, bonus: int = 0) -> int:
 \tvar safe := maxf(0.0, chance)
-\tvar base_t := int(floor(safe))
+\tvar base_t := floori(safe)
 \treturn base_t + (1 if randf() < (safe - float(base_t)) else 0) + bonus
 
 func get_hero_damage() -> Dictionary:
@@ -1626,7 +1681,7 @@ func _can_clear_stage(stg: int, waystone_lv: int) -> bool:
 func compute_power_scaled_start_stage(waystone_lv: int, prev_highest: int) -> int:
 \tvar w := mini(30, maxi(0, waystone_lv))
 \tvar buf_pct := maxf(0.03, 0.12 - float(w) * 0.003)
-\tvar buf := maxi(1, int(floor(float(prev_highest) * buf_pct))) if prev_highest >= 10 else 1
+\tvar buf := maxi(1, floori(float(prev_highest) * buf_pct)) if prev_highest >= 10 else 1
 \tvar anchor_cap := maxi(1, prev_highest - buf)
 \tif anchor_cap <= 1 or not _can_clear_stage(2, w): return 1
 \tif _can_clear_stage(anchor_cap, w): return anchor_cap
