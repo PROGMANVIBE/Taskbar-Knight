@@ -53,14 +53,17 @@ jobs:
       - name: Setup Godot 4.3 Export Templates
         run: |
           mkdir -v -p ~/.local/share/godot/export_templates/
-          mv /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/
+          if [ ! -d ~/.local/share/godot/export_templates/4.3.stable ]; then
+            cp -r /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/
+          fi
 
       - name: Validate GDScript Compilation (Fail on Parse Errors)
         run: |
-          godot --headless --path "${GITHUB_WORKSPACE}/godot-build" --import --quit || true
+          godot --headless --path "${GITHUB_WORKSPACE}/godot-build" --import --quit > godot_import.log 2>&1 || true
+          cat godot_import.log
           godot --headless --path "${GITHUB_WORKSPACE}/godot-build" --quit > godot_check.log 2>&1 || true
           cat godot_check.log
-          if grep -Eq "Parse Error|SCRIPT ERROR" godot_check.log; then
+          if grep -Eq "Parse Error|SCRIPT ERROR|Failed to load script" godot_import.log godot_check.log; then
             echo "GDScript parse/compile error detected! Aborting release export."
             exit 1
           fi
@@ -69,6 +72,7 @@ jobs:
         run: |
           mkdir -v -p "${GITHUB_WORKSPACE}/build/windows"
           godot --headless --verbose --path "${GITHUB_WORKSPACE}/godot-build" --export-release "Windows Desktop" "${GITHUB_WORKSPACE}/build/windows/TaskbarKnight.exe"
+          test -s "${GITHUB_WORKSPACE}/build/windows/TaskbarKnight.exe"
           ls -lh "${GITHUB_WORKSPACE}/build/windows/TaskbarKnight.exe"
 
       - name: Upload Windows Executable Artifact

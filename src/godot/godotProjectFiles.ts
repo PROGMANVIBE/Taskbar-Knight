@@ -804,17 +804,20 @@ jobs:
       - name: Setup Godot 4.3 Export Templates
         run: |
           mkdir -v -p ~/.local/share/godot/export_templates/
-          mv /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/
+          if [ ! -d ~/.local/share/godot/export_templates/4.3.stable ]; then
+            cp -r /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/
+          fi
 
       - name: Create Build Output Directory
         run: mkdir -v -p build/windows
 
       - name: Validate GDScript Compilation (Fail on Parse Errors)
         run: |
-          godot --headless --import --quit || true
+          godot --headless --import --quit > godot_import.log 2>&1 || true
+          cat godot_import.log
           godot --headless --quit > godot_check.log 2>&1 || true
           cat godot_check.log
-          if grep -Eq "Parse Error|SCRIPT ERROR" godot_check.log; then
+          if grep -Eq "Parse Error|SCRIPT ERROR|Failed to load script" godot_import.log godot_check.log; then
             echo "GDScript parse/compile error detected! Aborting export."
             exit 1
           fi
@@ -822,6 +825,7 @@ jobs:
       - name: Export Standalone Windows Executable (Embedded PCK)
         run: |
           godot --headless --verbose --export-release "Windows Desktop" build/windows/TaskbarKnight.exe
+          test -s build/windows/TaskbarKnight.exe
 
       - name: Upload Windows Build Artifact
         uses: actions/upload-artifact@v6
@@ -1180,16 +1184,18 @@ func _sync_hero_visuals() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 \t# Overlay is strictly non-clickable (click-through); only keyboard shortcuts respond if focused.
-\tif event is InputEventKey and event.pressed and not event.echo:
-\t\tif event.keycode == KEY_F1 or event.keycode == KEY_TAB:
-\t\t\tpopup_manager.toggle_main_window("hero")
-\t\telif event.keycode == KEY_F2:
-\t\t\tpopup_manager.toggle_main_window("settings")
-\t\telif (event.ctrl_pressed or event.alt_pressed) and event.shift_pressed:
-\t\t\tif event.keycode == KEY_LEFT:
-\t\t\t\t_cycle_monitor(-1)
-\t\t\telif event.keycode == KEY_RIGHT:
-\t\t\t\t_cycle_monitor(1)
+\tif event is InputEventKey:
+\t\tvar kev := event as InputEventKey
+\t\tif kev.pressed and not kev.echo:
+\t\t\tif kev.keycode == KEY_F1 or kev.keycode == KEY_TAB:
+\t\t\t\tpopup_manager.toggle_main_window("hero")
+\t\t\telif kev.keycode == KEY_F2:
+\t\t\t\tpopup_manager.toggle_main_window("settings")
+\t\t\telif (kev.ctrl_pressed or kev.alt_pressed) and kev.shift_pressed:
+\t\t\t\tif kev.keycode == KEY_LEFT:
+\t\t\t\t\t_cycle_monitor(-1)
+\t\t\t\telif kev.keycode == KEY_RIGHT:
+\t\t\t\t\t_cycle_monitor(1)
 
 func _draw() -> void:
 \tvar biome: Dictionary = SpriteFactory.get_biome_for_stage(GameEngine.stage)

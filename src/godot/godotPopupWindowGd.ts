@@ -405,7 +405,7 @@ func zoom_by(factor: float, anchor: Vector2 = Vector2(-1.0, -1.0)) -> void:
 func _hit_test_node(screen_pos: Vector2) -> String:
 \tvar wp := screen_to_world(screen_pos)
 \tfor i in range(_sorted_node_ids.size() - 1, -1, -1):
-\t\tvar nid: String = _sorted_node_ids[i]
+\t\tvar nid: String = str(_sorted_node_ids[i])
 \t\tvar nd: Dictionary = SkillTreeData.NODES[nid]
 \t\tvar center := node_world_pos(float(nd["col"]), float(nd["row"]))
 \t\tvar nsz := get_node_world_size(nd)
@@ -541,17 +541,19 @@ func _draw() -> void:
 \t# Precompute lock status for every node once this frame
 \tvar status_map: Dictionary = {}
 \tfor nid in _sorted_node_ids:
-\t\tstatus_map[nid] = SkillTreeData.get_lock_status(nid, GameEngine.unlocked_skills, GameEngine.skill_points, apex_total_lv, can_afford_apex)
+\t\tvar nid_str: String = str(nid)
+\t\tstatus_map[nid_str] = SkillTreeData.get_lock_status(nid_str, GameEngine.unlocked_skills, GameEngine.skill_points, apex_total_lv, can_afford_apex)
 
 \t# 4. Branching Constellation Parent -> Child Connecting Edges
 \tvar view_pad := Rect2(-180.0, -180.0, view.x + 360.0, view.y + 360.0)
 \tfor nid in _sorted_node_ids:
-\t\tvar nd: Dictionary = SkillTreeData.NODES[nid]
+\t\tvar nid_str: String = str(nid)
+\t\tvar nd: Dictionary = SkillTreeData.NODES[nid_str]
 \t\tvar parents: Array = nd["parents"]
 \t\tif parents.is_empty():
 \t\t\tcontinue
 \t\tvar child_sc := world_to_screen(node_world_pos(float(nd["col"]), float(nd["row"])))
-\t\tvar cst: Dictionary = status_map[nid]
+\t\tvar cst: Dictionary = status_map[nid_str]
 \t\tvar c_un := bool(cst["unlocked"])
 \t\tvar c_can := bool(cst["can_unlock"])
 \t\tvar is_hybrid_node := (str(nd["branch"]) == "hybrid") or bool(nd.get("is_tradeoff", false))
@@ -559,9 +561,10 @@ func _draw() -> void:
 \t\tvar accent := _get_branch_color(str(nd["branch"]))
 
 \t\tfor pid in parents:
-\t\t\tif not SkillTreeData.NODES.has(pid):
+\t\t\tvar pid_str: String = str(pid)
+\t\t\tif not SkillTreeData.NODES.has(pid_str):
 \t\t\t\tcontinue
-\t\t\tvar pnd: Dictionary = SkillTreeData.NODES[pid]
+\t\t\tvar pnd: Dictionary = SkillTreeData.NODES[pid_str]
 \t\t\tvar par_sc := world_to_screen(node_world_pos(float(pnd["col"]), float(pnd["row"])))
 \t\t\tif not view_pad.has_point(par_sc) and not view_pad.has_point(child_sc):
 \t\t\t\t# Still draw if segment crosses viewport bounding box
@@ -569,7 +572,7 @@ func _draw() -> void:
 \t\t\t\tif not view_pad.intersects(seg_rect):
 \t\t\t\t\tcontinue
 
-\t\t\tvar p_un := bool(GameEngine.unlocked_skills.get(pid, false))
+\t\t\tvar p_un := bool(GameEngine.unlocked_skills.get(pid_str, false))
 \t\t\tvar both_un := p_un and c_un
 \t\t\tvar line_w := maxf(1.2, (3.2 if both_un else (2.2 if (p_un and c_can) else 1.5)) * zoom)
 
@@ -595,20 +598,21 @@ func _draw() -> void:
 \t# 5. Interactive Constellation Nodes
 \tvar pulse := 0.55 + 0.45 * sin(_pulse_time * 4.2)
 \tfor nid in _sorted_node_ids:
-\t\tvar nd: Dictionary = SkillTreeData.NODES[nid]
+\t\tvar nid_str: String = str(nid)
+\t\tvar nd: Dictionary = SkillTreeData.NODES[nid_str]
 \t\tvar center_sc := world_to_screen(node_world_pos(float(nd["col"]), float(nd["row"])))
 \t\tvar nsz := get_node_world_size(nd) * zoom
 \t\tvar nrect := Rect2(center_sc - nsz * 0.5, nsz)
 \t\tif not view_pad.intersects(nrect):
 \t\t\tcontinue
 
-\t\tvar st: Dictionary = status_map[nid]
+\t\tvar st: Dictionary = status_map[nid_str]
 \t\tvar is_un := bool(st["unlocked"])
 \t\tvar can_buy := bool(st["can_unlock"])
 \t\tvar is_ult := bool(nd.get("is_ultimate", false))
 \t\tvar is_apex := bool(nd.get("is_apex", false))
-\t\tvar is_hov := (nid == hovered_id)
-\t\tvar is_sel := (nid == selected_id)
+\t\tvar is_hov: bool = (nid_str == hovered_id)
+\t\tvar is_sel: bool = (nid_str == selected_id)
 \t\tvar accent := _get_branch_color(str(nd["branch"]))
 
 \t\t# Soft outer aura for unlocked, available, or hovered nodes
@@ -1052,11 +1056,12 @@ func _apply_biome_chrome() -> void:
 \t_header_panel.add_theme_stylebox_override("panel", head_sb)
 
 \tfor tid in _tab_buttons.keys():
-\t\tvar btn: Button = _tab_buttons[tid]
-\t\tvar active: bool = (tid == _active_tab)
-\t\tif tid == "skills" and GameEngine.skill_points > 0:
+\t\tvar tid_str: String = str(tid)
+\t\tvar btn: Button = _tab_buttons[tid_str]
+\t\tvar active: bool = (tid_str == _active_tab)
+\t\tif tid_str == "skills" and GameEngine.skill_points > 0:
 \t\t\tbtn.text = "Skill Web (%d)" % GameEngine.skill_points
-\t\telif tid == "skills":
+\t\telif tid_str == "skills":
 \t\t\tbtn.text = "Skill Web"
 \t\t_style_button(btn, COL_CARD_ACTIVE if active else Color(0.05, 0.07, 0.11, 0.72), COL_GOLD if active else COL_BORDER, COL_GOLD_HI if active else COL_TEXT_MUTED, 12, 5)
 
@@ -1723,9 +1728,11 @@ func _add_armor_card(grid: GridContainer, armor: Dictionary, forge_bonus: float)
 \tcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 \tcard.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 \tcard.gui_input.connect(func(ev: InputEvent):
-\t\tif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-\t\t\t_preview_armor = tier
-\t\t\t_rebuild_tab_body()
+\t\tif ev is InputEventMouseButton:
+\t\t\tvar mb := ev as InputEventMouseButton
+\t\t\tif mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+\t\t\t\t_preview_armor = tier
+\t\t\t\t_rebuild_tab_body()
 \t)
 \tgrid.add_child(card)
 
@@ -1839,9 +1846,11 @@ func _add_sword_card(grid: GridContainer, sword: Dictionary, forge_bonus: float)
 \tcard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 \tcard.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 \tcard.gui_input.connect(func(ev: InputEvent):
-\t\tif ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-\t\t\t_preview_sword = tier
-\t\t\t_rebuild_tab_body()
+\t\tif ev is InputEventMouseButton:
+\t\t\tvar mb := ev as InputEventMouseButton
+\t\t\tif mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+\t\t\t\t_preview_sword = tier
+\t\t\t\t_rebuild_tab_body()
 \t)
 \tgrid.add_child(card)
 
@@ -2306,17 +2315,18 @@ func _build_ascension_tab(parent: VBoxContainer) -> void:
 \tscroll.add_child(grid)
 
 \tfor rid in GameEngine.RELIC_DEFS.keys():
-\t\tvar def: Dictionary = GameEngine.RELIC_DEFS[rid]
+\t\tvar rid_str: String = str(rid)
+\t\tvar def: Dictionary = GameEngine.RELIC_DEFS[rid_str]
 \t\tif _relic_filter != "all" and str(def.get("cat", "economy")) != _relic_filter:
 \t\t\tcontinue
-\t\tvar lv := int(GameEngine.relics.get(rid, 0))
+\t\tvar lv := int(GameEngine.relics.get(rid_str, 0))
 \t\tvar max_lv := int(def["max"])
 \t\tvar is_inf := (max_lv < 0)
 \t\tvar maxed := (not is_inf) and lv >= max_lv
-\t\tvar cost_bn := GameEngine.get_relic_cost(rid)
+\t\tvar cost_bn := GameEngine.get_relic_cost(rid_str)
 \t\tvar can_aff := (not maxed) and BigNumber.gte(GameEngine.astral_shards, cost_bn)
 
-\t\tvar bd := Color(COL_SKY.r, COL_SKY.g, COL_SKY.b, 0.35) if is_inf else (Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.45) if rid == "chrono_accelerator" else COL_BORDER)
+\t\tvar bd: Color = Color(COL_SKY.r, COL_SKY.g, COL_SKY.b, 0.35) if is_inf else (Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.45) if rid_str == "chrono_accelerator" else COL_BORDER)
 \t\tvar rc := _make_card(COL_CARD, bd, 10)
 \t\trc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 \t\tgrid.add_child(rc)
@@ -2338,7 +2348,7 @@ func _build_ascension_tab(parent: VBoxContainer) -> void:
 \t\tbtn.disabled = not can_aff
 \t\t_style_button(btn, COL_CARD_ACTIVE if can_aff else COL_PANEL, COL_GOLD if can_aff else COL_BORDER, COL_GOLD_HI if can_aff else COL_TEXT_DIM, 11, 4)
 \t\tbtn.pressed.connect(func():
-\t\t\tGameEngine.buy_relic(rid)
+\t\t\tGameEngine.buy_relic(rid_str)
 \t\t\t_rebuild_tab_body()
 \t\t)
 \t\trv.add_child(btn)
