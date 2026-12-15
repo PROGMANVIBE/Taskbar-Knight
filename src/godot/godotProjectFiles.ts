@@ -783,6 +783,12 @@ on:
   pull_request:
     branches: [ "main", "master" ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag to attach TaskbarKnight.exe to (e.g. v1.2.0, or "latest"; leave blank to skip attaching)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -836,7 +842,7 @@ jobs:
   attach-to-release:
     name: Attach Executable to GitHub Release
     needs: export-windows
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -856,8 +862,25 @@ jobs:
       - name: Attach TaskbarKnight.exe to GitHub Release
         env:
           GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: \${{ github.event.release.tag_name }}
-        run: gh release upload "$RELEASE_TAG" ./TaskbarKnight.exe --repo "$GITHUB_REPOSITORY" --clobber
+          RELEASE_TAG: \${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag }}
+        run: |
+          TAG="\${RELEASE_TAG#"\${RELEASE_TAG%%[![:space:]]*}"}"
+          TAG="\${TAG%"\${TAG##*[![:space:]]}"}"
+          if [ -z "\$TAG" ]; then
+            echo "No release tag provided; skipping release attachment."
+            exit 0
+          fi
+          if [ "\${TAG,,}" = "latest" ]; then
+            TAG="\$(gh release view --repo "\$GITHUB_REPOSITORY" --json tagName --jq '.tagName')"
+            echo "Resolved 'latest' to release tag: \$TAG"
+          fi
+          if ! gh release view "\$TAG" --repo "\$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Error: Release '\$TAG' not found in \$GITHUB_REPOSITORY. Available releases:"
+            gh release list --repo "\$GITHUB_REPOSITORY" --limit 10
+            exit 1
+          fi
+          gh release upload "\$TAG" ./TaskbarKnight.exe --repo "\$GITHUB_REPOSITORY" --clobber
+          echo "Successfully attached TaskbarKnight.exe to release \$TAG."
 `,
     },
     {
