@@ -492,7 +492,7 @@ export function getArmorHpMultiplier(tier: number, forgeLevel: number): number {
 }
 
 export function getArmorDefense(tier: number, forgeLevel: number): number {
-  return Math.round(6 * Math.pow(ARMOR_DEF_FORGE_STEP, FORGE_TIER_EQUIV * tier + forgeLevel));
+  return Math.round(3 * Math.pow(ARMOR_DEF_FORGE_STEP, FORGE_TIER_EQUIV * tier + forgeLevel));
 }
 
 export const ARMOR_TIERS: ArmorTier[] = [

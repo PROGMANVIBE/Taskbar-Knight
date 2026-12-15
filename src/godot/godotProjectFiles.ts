@@ -16,8 +16,10 @@
 
 import JSZip from 'jszip';
 import {
+  APEX_SKILL_ID,
   ARMOR_TIERS,
   ASCENSION_RELICS,
+  BASE_SKILL_COUNT,
   BIOMES,
   ENEMY_ROSTER,
   GIGANTIC_BOSSES,
@@ -28,6 +30,7 @@ import {
   buildArmorThumbCanvasGd,
   buildGearPreviewCanvasGd,
   buildPopupWindowManagerGd,
+  buildSkillWebCanvasGd,
   buildSwordThumbCanvasGd,
 } from './godotPopupWindowGd';
 
@@ -56,6 +59,13 @@ function buildSkillTreeGd(): string {
     const effPairs = Object.entries(n.effect)
       .map(([k, v]) => `"${k}": ${typeof v === 'string' ? `"${v}"` : v}`)
       .join(', ');
+    const wingReqPairs = n.wingRequirements
+      ? Object.entries(n.wingRequirements)
+          .filter(([, v]) => typeof v === 'number' && v > 0)
+          .map(([k, v]) => `"${k}": ${v}`)
+          .join(', ')
+      : '';
+    const isApex = Boolean(n.isInfiniteCapstone || n.requiresAllPrevious);
     return `\t"${n.id}": {
 \t\t"id": "${n.id}",
 \t\t"branch": "${n.branch}",
@@ -69,14 +79,19 @@ function buildSkillTreeGd(): string {
 \t\t"formula": "${n.formulaText.replace(/"/g, '\\"')}",
 \t\t"is_ultimate": ${n.isUltimate ? 'true' : 'false'},
 \t\t"is_tradeoff": ${n.isTradeoff ? 'true' : 'false'},
+\t\t"is_apex": ${isApex ? 'true' : 'false'},
+\t\t"wing_req": { ${wingReqPairs} },
 \t\t"effect": { ${effPairs} }
 \t}`;
   }).join(',\n');
 
   return `extends Node
 ## Autoload: SkillTreeData (Taskbar Knight)
-## ONE Gigantic Interconnected Skill Web (${SKILL_NODES.length} nodes) with cross-wing Trade-Off Pacts
-## and 7 Apex Ultimates strictly at Row 19 (the very bottom of the constellation).
+## ONE Gigantic Interconnected Skill Web (${SKILL_NODES.length} nodes) with cross-wing Trade-Off Pacts,
+## 7 Row-19 Apex Ultimates, and the Infinite Row-21 Finale ("Astral Omniscience").
+
+const APEX_SKILL_ID := "${APEX_SKILL_ID}"
+const BASE_SKILL_COUNT := ${BASE_SKILL_COUNT}
 
 const BRANCHES := {
 \t"root": { "name": "Origin", "accent": Color("#D99B26") },
@@ -84,7 +99,8 @@ const BRANCHES := {
 \t"berserker": { "name": "Berserker Wing", "accent": Color("#F43F5E") },
 \t"fortune": { "name": "Fortune Wing", "accent": Color("#D99B26") },
 \t"arcanist": { "name": "Arcanist Wing", "accent": Color("#38BDF8") },
-\t"hybrid": { "name": "Cross-Wing Pacts", "accent": Color("#C084FC") }
+\t"hybrid": { "name": "Cross-Wing Pacts", "accent": Color("#C084FC") },
+\t"apex": { "name": "Infinite Finale", "accent": Color("#C084FC") }
 }
 
 const NODES := {
@@ -104,18 +120,83 @@ func get_branch_nodes(branch_id: String) -> Array:
 \t)
 \treturn result
 
-func can_unlock(node_id: String, unlocked_map: Dictionary, available_points: int) -> bool:
-\tif available_points <= 0 or unlocked_map.get(node_id, false):
-\t\treturn false
+func get_wing_counts(unlocked_map: Dictionary) -> Dictionary:
+\tvar counts := { "juggernaut": 0, "berserker": 0, "fortune": 0, "arcanist": 0 }
+\tfor node_id in unlocked_map.keys():
+\t\tif not bool(unlocked_map[node_id]) or not NODES.has(node_id):
+\t\t\tcontinue
+\t\tvar nd: Dictionary = NODES[node_id]
+\t\tif bool(nd.get("is_ultimate", false)) or bool(nd.get("is_apex", false)):
+\t\t\tcontinue
+\t\tvar b := str(nd["branch"])
+\t\tif counts.has(b):
+\t\t\tcounts[b] = int(counts[b]) + 1
+\treturn counts
+
+func get_unlocked_base_count(unlocked_map: Dictionary) -> int:
+\tvar count := 0
+\tfor node_id in NODES.keys():
+\t\tvar nd: Dictionary = NODES[node_id]
+\t\tif bool(nd.get("is_apex", false)):
+\t\t\tcontinue
+\t\tif bool(unlocked_map.get(node_id, false)):
+\t\t\tcount += 1
+\treturn count
+
+func get_lock_status(node_id: String, unlocked_map: Dictionary, available_points: int, apex_total_lv: int = 0, can_afford_apex_shard: bool = false) -> Dictionary:
+\tvar has_pts := available_points > 0
 \tif not NODES.has(node_id):
-\t\treturn false
-\tvar parents: Array = NODES[node_id]["parents"]
-\tif parents.is_empty():
-\t\treturn true
-\tfor pid in parents:
-\t\tif unlocked_map.get(pid, false):
-\t\t\treturn true
-\treturn false
+\t\treturn { "unlocked": false, "can_unlock": false, "has_points": has_pts, "has_parent": false, "wing_checks": [], "all_prev_met": false, "base_unlocked": 0 }
+\tvar nd: Dictionary = NODES[node_id]
+\tif bool(nd.get("is_apex", false)):
+\t\tvar base_cnt := get_unlocked_base_count(unlocked_map)
+\t\tvar met := base_cnt >= BASE_SKILL_COUNT
+\t\treturn {
+\t\t\t"unlocked": met and apex_total_lv > 0,
+\t\t\t"can_unlock": met and (has_pts or can_afford_apex_shard),
+\t\t\t"has_points": has_pts,
+\t\t\t"has_parent": met,
+\t\t\t"wing_checks": [],
+\t\t\t"all_prev_met": met,
+\t\t\t"base_unlocked": base_cnt
+\t\t}
+
+\tvar unlocked := bool(unlocked_map.get(node_id, false))
+\tvar parents: Array = nd["parents"]
+\tvar has_parent := parents.is_empty()
+\tif not has_parent:
+\t\tfor pid in parents:
+\t\t\tif bool(unlocked_map.get(pid, false)):
+\t\t\t\thas_parent = true
+\t\t\t\tbreak
+
+\tvar wing_counts := get_wing_counts(unlocked_map)
+\tvar wing_checks: Array = []
+\tvar all_wings_met := true
+\tvar req_dict: Dictionary = nd.get("wing_req", {})
+\tfor wk in req_dict.keys():
+\t\tvar req_val := int(req_dict[wk])
+\t\tif req_val <= 0:
+\t\t\tcontinue
+\t\tvar cur_val := int(wing_counts.get(wk, 0))
+\t\tvar wmet := cur_val >= req_val
+\t\tif not wmet:
+\t\t\tall_wings_met = false
+\t\twing_checks.append({ "wing": str(wk), "current": cur_val, "required": req_val, "met": wmet })
+
+\treturn {
+\t\t"unlocked": unlocked,
+\t\t"can_unlock": (not unlocked) and has_pts and has_parent and all_wings_met,
+\t\t"has_points": has_pts,
+\t\t"has_parent": has_parent,
+\t\t"wing_checks": wing_checks,
+\t\t"all_prev_met": true,
+\t\t"base_unlocked": 0
+\t}
+
+func can_unlock(node_id: String, unlocked_map: Dictionary, available_points: int) -> bool:
+\tvar st := get_lock_status(node_id, unlocked_map, available_points)
+\treturn bool(st["can_unlock"])
 
 func aggregate_effects(unlocked_map: Dictionary) -> Dictionary:
 \tvar totals := {
@@ -135,7 +216,10 @@ func aggregate_effects(unlocked_map: Dictionary) -> Dictionary:
 \tfor node_id in unlocked_map.keys():
 \t\tif not unlocked_map[node_id] or not NODES.has(node_id):
 \t\t\tcontinue
-\t\tvar eff: Dictionary = NODES[node_id]["effect"]
+\t\tvar nd: Dictionary = NODES[node_id]
+\t\tif bool(nd.get("is_apex", false)):
+\t\t\tcontinue
+\t\tvar eff: Dictionary = nd["effect"]
 \t\tfor k in eff.keys():
 \t\t\tif k == "ultimateId":
 \t\t\t\ttotals[str(eff[k])] = true
@@ -163,7 +247,7 @@ function buildSpriteFactoryGd(): string {
 
   const enemyArray = ENEMY_ROSTER.map(
     (e) =>
-      `\t{ "id": "${e.id}", "biome_id": "${e.biomeId}", "name": "${e.name}", "ranged": ${e.ranged ? 'true' : 'false'}, "range_px": ${e.rangePx}, "hovering": ${e.hovering ? 'true' : 'false'}, "hp_f": ${e.hpFactor}, "atk_f": ${e.atkFactor}, "xp_f": ${e.xpFactor}, "primary": Color("${e.primaryColor}"), "secondary": Color("${e.secondaryColor}"), "accent": Color("${e.accentColor}") }`
+      `\t{ "id": "${e.id}", "biome_id": "${e.biomeId}", "name": "${e.name}", "ranged": ${e.ranged ? 'true' : 'false'}, "range_px": ${e.rangePx}, "hovering": ${e.hovering ? 'true' : 'false'}, "hp_f": ${e.hpFactor}, "atk_f": ${e.atkFactor}, "xp_f": ${e.xpFactor}, "atk_int": ${e.attackInterval}, "primary": Color("${e.primaryColor}"), "secondary": Color("${e.secondaryColor}"), "accent": Color("${e.accentColor}") }`
   ).join(',\n');
 
   const giganticBossArray = GIGANTIC_BOSSES.map(
@@ -206,6 +290,8 @@ var _hero_cache: Dictionary = {}
 var _sword_cache: Dictionary = {}
 var _enemy_cache: Dictionary = {}
 var _boss_cache: Dictionary = {}
+var _chest_cache: Dictionary = {}
+var _tray_icon: ImageTexture = null
 
 func get_biome_for_stage(stage: int) -> Dictionary:
 \tvar idx := floori(float(maxi(0, stage - 1)) / 5.0) % BIOMES.size()
@@ -237,7 +323,7 @@ func get_armor_hp_mult(tier: int, forge_level: float) -> float:
 \treturn pow(ARMOR_FORGE_STEP, FORGE_TIER_EQUIV * float(tier) + forge_level)
 
 func get_armor_defense(tier: int, forge_level: float) -> float:
-\treturn round(6.0 * pow(ARMOR_DEF_STEP, FORGE_TIER_EQUIV * float(tier) + forge_level))
+\treturn round(3.0 * pow(ARMOR_DEF_STEP, FORGE_TIER_EQUIV * float(tier) + forge_level))
 
 func get_sword_dmg_mult(tier: int, forge_level: float) -> float:
 \t# Exact overlap guarantee: Sword Tier T at +50 == Sword Tier T+1 at +15
@@ -524,15 +610,62 @@ func build_gigantic_boss_texture(boss_id: String, primary: Color, secondary: Col
 \treturn tex
 
 func build_chest_texture(gilded: bool, opened: bool) -> ImageTexture:
+\tvar key := "%s_%s" % ["gilded" if gilded else "wood", "open" if opened else "closed"]
+\tif _chest_cache.has(key):
+\t\treturn _chest_cache[key]
 \tvar img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
 \timg.fill(Color(0, 0, 0, 0))
 \tvar body := Color("#D99B26") if gilded else Color("#8C5327")
+\tvar shade := Color("#A16207") if gilded else Color("#6B3B18")
 \tvar trim := Color("#FEF08A") if gilded else Color("#D99B26")
-\tvar dark := Color("#78350F") if gilded else Color("#4E2A12")
-\t_fill_rect(img, 2, 7, 12, 9, body); _fill_rect(img, 2, 7, 12, 2, trim); _fill_rect(img, 2, 11, 12, 1, dark); _fill_rect(img, 7, 10, 2, 3, trim)
+\tvar dark := Color("#451A03") if gilded else Color("#3B1E0A")
+\tvar gold_hi := Color("#FEF9C3")
+\t# Crisp dark outline & chest base
+\t_fill_rect(img, 1, 7, 14, 9, dark)
+\t_fill_rect(img, 2, 8, 12, 7, body)
+\t_fill_rect(img, 2, 13, 12, 2, shade)
+\t# Metal trim straps & center clasp
+\t_fill_rect(img, 2, 8, 2, 7, trim)
+\t_fill_rect(img, 12, 8, 2, 7, trim)
+\t_fill_rect(img, 2, 10, 12, 1, dark)
+\t_fill_rect(img, 7, 9, 2, 3, trim)
+\t_fill_rect(img, 7, 10, 2, 1, gold_hi)
 \tif opened:
-\t\t_fill_rect(img, 2, 3, 12, 3, dark); _fill_rect(img, 3, 4, 10, 1, trim)
-\treturn ImageTexture.create_from_image(img)
+\t\t# Lifted arched lid + overflowing gold treasure glint
+\t\t_fill_rect(img, 1, 2, 14, 5, dark)
+\t\t_fill_rect(img, 2, 3, 12, 3, shade)
+\t\t_fill_rect(img, 3, 3, 10, 1, trim)
+\t\t_fill_rect(img, 3, 6, 10, 2, Color("#F59E0B"))
+\t\t_fill_rect(img, 4, 6, 3, 1, gold_hi)
+\t\t_fill_rect(img, 9, 6, 3, 1, trim)
+\telse:
+\t\t# Closed arched lid
+\t\t_fill_rect(img, 2, 5, 12, 3, dark)
+\t\t_fill_rect(img, 3, 6, 10, 2, body)
+\t\t_fill_rect(img, 3, 6, 10, 1, trim)
+\t\t_fill_rect(img, 7, 7, 2, 2, trim)
+\tvar tex := ImageTexture.create_from_image(img)
+\t_chest_cache[key] = tex
+\treturn tex
+
+func build_tray_icon_texture() -> ImageTexture:
+\tif _tray_icon != null:
+\t\treturn _tray_icon
+\tvar img := Image.create(24, 24, false, Image.FORMAT_RGBA8)
+\timg.fill(Color(0, 0, 0, 0))
+\t_fill_rect(img, 2, 2, 20, 20, Color("#0E131B"))
+\t_fill_rect(img, 2, 2, 20, 2, Color("#D99B26"))
+\t_fill_rect(img, 2, 20, 20, 2, Color("#D99B26"))
+\t_fill_rect(img, 2, 2, 2, 20, Color("#D99B26"))
+\t_fill_rect(img, 20, 2, 2, 20, Color("#D99B26"))
+\t# Knight plume & helmet
+\t_fill_rect(img, 8, 4, 7, 3, Color("#EF4444"))
+\t_fill_rect(img, 6, 7, 11, 8, Color("#F0B849"))
+\t_fill_rect(img, 10, 10, 7, 2, Color("#1E293B"))
+\t_fill_rect(img, 6, 15, 11, 5, Color("#CD7F32"))
+\t_fill_rect(img, 17, 11, 2, 7, Color("#E2E8F0"))
+\t_tray_icon = ImageTexture.create_from_image(img)
+\treturn _tray_icon
 `;
 }
 
@@ -795,8 +928,11 @@ var _hover_time: float = 0.0
 var _last_armor_tier: int = -1
 var _last_sword_tier: int = -1
 var _move_cooldown: float = 0.0
-var _passthrough_applied_mode: int = -1
-var _skyline_timer: float = 0.0
+var _startup_guard: float = 1.4
+var _focus_suppress_timer: float = 0.0
+var _win32_ct_cooldown: float = 0.0
+var _tray_indicator: StatusIndicator = null
+var _tray_menu: PopupMenu = null
 
 func _ready() -> void:
 \tget_tree().root.transparent_bg = true
@@ -806,15 +942,93 @@ func _ready() -> void:
 \tif not DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_TRANSPARENT):
 \t\tDisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_TRANSPARENT, true)
 \tDisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP, GameEngine.always_on_top)
+\t# Always keep SetWindowRgn polygon cleared so Windows never clips foliage, enemies, or bosses
+\tDisplayServer.window_set_mouse_passthrough(PackedVector2Array())
+\tDisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH, true)
 \tGameEngine.display_settings_changed.connect(_on_display_settings_changed)
 \t_apply_screen_dock(_resolve_desired_screen(), true)
 \t_sync_hero_visuals()
-\t_apply_passthrough_mode(true)
+\t_setup_tray_indicator()
 \tcall_deferred("_post_ready_dock")
 
 func _post_ready_dock() -> void:
 \t_apply_screen_dock(_resolve_desired_screen(), true)
-\t_apply_passthrough_mode(true)
+\t_apply_win32_clickthrough(true)
+
+func suppress_focus_open(duration: float = 0.75) -> void:
+\t_focus_suppress_timer = maxf(_focus_suppress_timer, duration)
+
+func reapply_clickthrough() -> void:
+\t_apply_win32_clickthrough(true)
+
+func _setup_tray_indicator() -> void:
+\tif DisplayServer.get_name().begins_with("headless"):
+\t\treturn
+\t_tray_menu = PopupMenu.new()
+\t_tray_menu.add_item("Open Command Hub", 0)
+\t_tray_menu.add_item("Constellation Skill Web", 1)
+\t_tray_menu.add_item("Armory & Forge", 2)
+\t_tray_menu.add_item("Display & Settings", 3)
+\t_tray_menu.add_separator()
+\t_tray_menu.add_item("Quit Taskbar Knight", 9)
+\t_tray_menu.id_pressed.connect(_on_tray_menu_id)
+\tadd_child(_tray_menu)
+
+\t_tray_indicator = StatusIndicator.new()
+\t_tray_indicator.tooltip = "Taskbar Knight — Left-click to open Command Hub"
+\t_tray_indicator.icon = SpriteFactory.build_tray_icon_texture()
+\t_tray_indicator.pressed.connect(_on_tray_indicator_pressed)
+\tadd_child(_tray_indicator)
+
+func _on_tray_indicator_pressed(mouse_button: int, mouse_pos: Vector2i) -> void:
+\tif mouse_button == MOUSE_BUTTON_LEFT:
+\t\tsuppress_focus_open(0.6)
+\t\tpopup_manager.toggle_main_window("hero")
+\telif mouse_button == MOUSE_BUTTON_RIGHT and _tray_menu:
+\t\t_tray_menu.position = mouse_pos
+\t\t_tray_menu.popup()
+
+func _on_tray_menu_id(id: int) -> void:
+\tsuppress_focus_open(0.6)
+\tmatch id:
+\t\t0: popup_manager.open_or_focus_main_window("hero")
+\t\t1: popup_manager.open_or_focus_main_window("skills")
+\t\t2: popup_manager.open_or_focus_main_window("armory")
+\t\t3: popup_manager.open_or_focus_main_window("settings")
+\t\t9:
+\t\t\tSaveSystem.save_game()
+\t\t\tget_tree().quit()
+
+func _apply_win32_clickthrough(force: bool = false) -> void:
+\tDisplayServer.window_set_mouse_passthrough(PackedVector2Array())
+\tDisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH, true)
+\tif OS.get_name() != "Windows" or DisplayServer.get_name().begins_with("headless"):
+\t\treturn
+\tif not force and _win32_ct_cooldown > 0.0:
+\t\treturn
+\tvar hwnd: int = DisplayServer.window_get_native_handle(DisplayServer.WINDOW_HANDLE, 0)
+\tif hwnd == 0:
+\t\treturn
+\t_win32_ct_cooldown = 1.5
+\t# Apply WS_EX_LAYERED | WS_EX_TRANSPARENT without WS_EX_TOOLWINDOW so the overlay
+\t# is 100% click-through (non-clickable, zero clipping) while staying in the Windows taskbar.
+\tvar ps := "$s='[DllImport(\\"user32.dll\\")]public static extern int GetWindowLong(IntPtr h,int i);[DllImport(\\"user32.dll\\")]public static extern int SetWindowLong(IntPtr h,int i,int v);[DllImport(\\"user32.dll\\")]public static extern bool SetWindowPos(IntPtr h,IntPtr a,int x,int y,int w,int ht,uint f);';$t=Add-Type -MemberDefinition $s -Name TKWin32 -Namespace W -PassThru;$h=[IntPtr]::new(%d);$ex=$t::GetWindowLong($h,-20);$t::SetWindowLong($h,-20,($ex -bor 0x80020))|Out-Null;$t::SetWindowPos($h,[IntPtr]::Zero,0,0,0,0,0x27)|Out-Null" % hwnd
+\tvar b64 := Marshalls.raw_to_base64(ps.to_utf16_buffer())
+\tOS.create_process("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-EncodedCommand", b64], false)
+
+func _notification(what: int) -> void:
+\tif what == MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN or what == Window.NOTIFICATION_WM_WINDOW_FOCUS_IN:
+\t\tif _startup_guard <= 0.0 and _focus_suppress_timer <= 0.0 and popup_manager:
+\t\t\t# Left-clicking the running Taskbar Knight taskbar icon focuses the root overlay window
+\t\t\t# -> automatically open or bring forward the Command Hub!
+\t\t\tsuppress_focus_open(0.65)
+\t\t\tcall_deferred("_open_hub_from_taskbar")
+
+func _open_hub_from_taskbar() -> void:
+\tif popup_manager and popup_manager.has_method("open_or_focus_main_window"):
+\t\tpopup_manager.open_or_focus_main_window("hero")
+\telif popup_manager:
+\t\tpopup_manager.toggle_main_window("hero")
 
 func _resolve_desired_screen() -> int:
 \tvar sc := maxi(1, DisplayServer.get_screen_count())
@@ -836,7 +1050,7 @@ func _get_screen_usable_rect(screen_idx: int) -> Rect2i:
 func _on_display_settings_changed() -> void:
 \tDisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP, GameEngine.always_on_top)
 \t_apply_screen_dock(_resolve_desired_screen(), true)
-\t_apply_passthrough_mode(true)
+\t_apply_win32_clickthrough(true)
 
 func _cycle_monitor(step: int) -> void:
 \tvar sc := maxi(1, DisplayServer.get_screen_count())
@@ -875,11 +1089,21 @@ func _apply_screen_dock(screen_idx: int, force: bool = false) -> void:
 \tDisplayServer.window_set_position(target_pos)
 
 \tGameEngine.set_stage_width(float(_screen_width))
-\t_apply_passthrough_mode(true)
+\t_apply_win32_clickthrough(false)
 \tif popup_manager and popup_manager.has_method("reposition_on_active_screen"):
 \t\tpopup_manager.reposition_on_active_screen(clamped_idx)
 
 func _check_monitor_and_size(delta: float) -> void:
+\t# If clicking the taskbar icon minimized the already-focused overlay window, restore immediately and toggle the Hub
+\tif DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_MINIMIZED:
+\t\tDisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+\t\t_apply_screen_dock(maxi(0, _docked_screen), true)
+\t\t_apply_win32_clickthrough(true)
+\t\tif _startup_guard <= 0.0 and _focus_suppress_timer <= 0.0 and popup_manager:
+\t\t\tsuppress_focus_open(0.75)
+\t\t\tpopup_manager.toggle_main_window("hero")
+\t\treturn
+
 \tvar desired_h := _resolve_desired_height()
 \tif desired_h != _overlay_height:
 \t\t_apply_screen_dock(maxi(0, _docked_screen), true)
@@ -909,10 +1133,15 @@ func _check_monitor_and_size(delta: float) -> void:
 
 func _process(delta: float) -> void:
 \t_hover_time += delta
+\tif _startup_guard > 0.0:
+\t\t_startup_guard = maxf(0.0, _startup_guard - delta)
+\tif _focus_suppress_timer > 0.0:
+\t\t_focus_suppress_timer = maxf(0.0, _focus_suppress_timer - delta)
+\tif _win32_ct_cooldown > 0.0:
+\t\t_win32_ct_cooldown = maxf(0.0, _win32_ct_cooldown - delta)
 \t_check_monitor_and_size(delta)
 \tGameEngine.tick(delta)
 \t_sync_hero_visuals()
-\t_apply_passthrough_mode(false, delta)
 \tqueue_redraw()
 
 func _sync_hero_visuals() -> void:
@@ -949,106 +1178,9 @@ func _sync_hero_visuals() -> void:
 \t\t_:
 \t\t\tsword_pivot.rotation = -0.5 + sin(_hover_time * 5.0) * 0.08
 
-func _apply_passthrough_mode(force: bool, delta: float = 0.0) -> void:
-\t# Default mode (clickthrough_sky == false): clear SetWindowRgn polygon completely so Windows
-\t# renders 100% of trees, bushes, rocks, enemies, gigantic bosses, chests, mana waves, and text!
-\tif not GameEngine.clickthrough_sky:
-\t\tif force or _passthrough_applied_mode != 0:
-\t\t\t_passthrough_applied_mode = 0
-\t\t\tDisplayServer.window_set_mouse_passthrough(PackedVector2Array())
-\t\treturn
-
-\t_skyline_timer -= delta
-\tif not force and _passthrough_applied_mode == 1 and _skyline_timer > 0.0:
-\t\treturn
-\t_passthrough_applied_mode = 1
-\t_skyline_timer = 0.16
-\tvar poly := _build_skyline_polygon()
-\tif poly.size() >= 4:
-\t\tDisplayServer.window_set_mouse_passthrough(poly)
-\telse:
-\t\tDisplayServer.window_set_mouse_passthrough(PackedVector2Array())
-
-func _build_skyline_polygon() -> PackedVector2Array:
-\tvar ground_top := float(_overlay_height - GROUND_HEIGHT - 2)
-\tvar y_off := float(_overlay_height - BASE_OVERLAY_HEIGHT)
-\tvar min_x := 1.0
-\tvar max_x := maxf(2.0, float(_screen_width) - 1.0)
-\tvar spans: Array = []
-
-\t# Hero span (stays inside bottom 100px band)
-\tvar hx := clampf(GameEngine.hero_x, 12.0, float(_screen_width - 28))
-\tspans.append([clampf(hx - 22.0, min_x, max_x), clampf(hx + 34.0, min_x, max_x), clampf(y_off + 16.0, 2.0, ground_top - 4.0)])
-
-\t# All living enemies (Gigantic Boss uses full 200px height band)
-\tfor en in GameEngine.enemies:
-\t\tif bool(en["dead"]):
-\t\t\tcontinue
-\t\tvar ex := float(en["x"])
-\t\tif bool(en.get("is_gigantic_boss", false)):
-\t\t\tvar bh := float(en.get("height_px", 174))
-\t\t\tspans.append([clampf(ex - 72.0, min_x, max_x), clampf(ex + 72.0, min_x, max_x), clampf(ground_top - bh, 2.0, ground_top - 4.0)])
-\t\telse:
-\t\t\tspans.append([clampf(ex - 8.0, min_x, max_x), clampf(ex + 52.0, min_x, max_x), clampf(y_off + 16.0, 2.0, ground_top - 4.0)])
-
-\t# Chests & Mana waves
-\tfor ch in GameEngine.chests:
-\t\tvar cx := float(ch["x"])
-\t\tspans.append([clampf(cx - 4.0, min_x, max_x), clampf(cx + 28.0, min_x, max_x), clampf(ground_top - 30.0, 2.0, ground_top - 4.0)])
-\tfor w in GameEngine.mana_waves:
-\t\tvar wx := float(w["x"])
-\t\tspans.append([clampf(wx - 18.0, min_x, max_x), clampf(wx + 18.0, min_x, max_x), clampf(ground_top - 48.0, 2.0, ground_top - 4.0)])
-
-\t# Trees, bushes, and rocks across screen
-\tvar spacing := 64.0
-\tvar count := ceili(float(_screen_width) / spacing) + 2
-\tvar base_idx := floori(GameEngine.scroll_offset / spacing)
-\tvar frac := fmod(GameEngine.scroll_offset, spacing)
-\tfor i in range(-1, count):
-\t\tvar slot := base_idx + i
-\t\tvar h := fmod(absf(sin(float(slot + GameEngine.stage * 31) * 12.9898) * 43758.5453), 1.0)
-\t\tvar px := floorf(float(i) * spacing - frac)
-\t\tif px < -20.0 or px > float(_screen_width) + 20.0:
-\t\t\tcontinue
-\t\tvar top_y := clampf(ground_top - (44.0 if h < 0.38 else 14.0), 2.0, ground_top - 4.0)
-\t\tspans.append([clampf(px - 2.0, min_x, max_x), clampf(px + 20.0, min_x, max_x), top_y])
-
-\tspans.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
-\tvar merged: Array = []
-\tfor sp in spans:
-\t\tif float(sp[1]) - float(sp[0]) < 2.0:
-\t\t\tcontinue
-\t\tif merged.is_empty() or float(sp[0]) > float(merged[merged.size() - 1][1]) + 1.0:
-\t\t\tmerged.append([float(sp[0]), float(sp[1]), float(sp[2])])
-\t\telse:
-\t\t\tvar last: Array = merged[merged.size() - 1]
-\t\t\tlast[1] = maxf(float(last[1]), float(sp[1]))
-\t\t\tlast[2] = minf(float(last[2]), float(sp[2]))
-
-\tvar poly := PackedVector2Array()
-\tpoly.append(Vector2(0.0, float(_overlay_height)))
-\tpoly.append(Vector2(0.0, ground_top))
-\tfor seg in merged:
-\t\tvar x0: float = seg[0]
-\t\tvar x1: float = seg[1]
-\t\tvar ty: float = seg[2]
-\t\tif x1 - x0 < 2.0 or ty >= ground_top - 2.0:
-\t\t\tcontinue
-\t\tpoly.append(Vector2(x0, ground_top))
-\t\tpoly.append(Vector2(x0, ty))
-\t\tpoly.append(Vector2(x1, ty))
-\t\tpoly.append(Vector2(x1, ground_top))
-\tpoly.append(Vector2(float(_screen_width), ground_top))
-\tpoly.append(Vector2(float(_screen_width), float(_overlay_height)))
-\treturn poly
-
 func _unhandled_input(event: InputEvent) -> void:
-\tif event is InputEventMouseButton and event.pressed:
-\t\tif event.button_index == MOUSE_BUTTON_LEFT:
-\t\t\tpopup_manager.toggle_main_window("hero")
-\t\telif event.button_index == MOUSE_BUTTON_RIGHT:
-\t\t\tpopup_manager.toggle_main_window("skills")
-\telif event is InputEventKey and event.pressed and not event.echo:
+\t# Overlay is strictly non-clickable (click-through); only keyboard shortcuts respond if focused.
+\tif event is InputEventKey and event.pressed and not event.echo:
 \t\tif event.keycode == KEY_F1 or event.keycode == KEY_TAB:
 \t\t\tpopup_manager.toggle_main_window("hero")
 \t\telif event.keycode == KEY_F2:
@@ -1213,17 +1345,6 @@ func _draw() -> void:
 \tvar pct := clampf(GameEngine.hero_x / maxf(1.0, float(_screen_width - 28)), 0.0, 1.0)
 \tdraw_rect(Rect2(0, _overlay_height - 2, float(_screen_width), 2), Color(0, 0, 0, 0.65))
 \tdraw_rect(Rect2(0, _overlay_height - 2, float(_screen_width) * pct, 2), biome["hud_accent"])
-
-\t# 11. Compact right-corner telemetry strip embedded cleanly in the 16px ground strip
-\tvar xp_r := BigNumber.ratio(GameEngine.xp, GameEngine.get_xp_required(GameEngine.level))
-\tvar hud_txt := "STG %d · %s · LV %d · HP %s · MP %d%% · XP %d%%" % [
-\t\tGameEngine.stage, str(biome["name"]).to_upper(), GameEngine.level,
-\t\tBigNumber.fmt(GameEngine.hero_hp), int(floor(mp_r * 100.0)), int(floor(xp_r * 100.0))
-\t]
-\tvar str_sz := ThemeDB.fallback_font.get_string_size(hud_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
-\tvar box_w := str_sz.x + 12.0
-\tdraw_rect(Rect2(float(_screen_width) - box_w - 6.0, float(_overlay_height - 15), box_w, 12.0), Color(0.05, 0.07, 0.09, 0.84))
-\tdraw_string(ThemeDB.fallback_font, Vector2(float(_screen_width) - box_w, float(_overlay_height - 5)), hud_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#F1F5F9"))
 `,
     },
     {
@@ -1394,6 +1515,8 @@ var armor_inventory: Dictionary = {} # tier -> { owned, level, duplicates }
 var sword_inventory: Dictionary = {} # tier -> { owned, level, duplicates }
 var auto_fuse_duplicates: bool = false
 var unlocked_skills: Dictionary = {}
+var apex_skill_shard_levels: int = 0
+var apex_skill_sp_levels: int = 0
 
 var stage: int = 1
 var highest_stage: int = 1
@@ -1412,9 +1535,9 @@ var active_speed: int = 1
 var hero_x: float = 16.0
 var hero_hp: Dictionary = { "m": 1.0, "e": 2 }
 var hero_max_hp: Dictionary = { "m": 1.0, "e": 2 }
-var hero_mana: float = 12.0
-var hero_max_mana: float = 72.0
-var mana_regen_per_sec: float = 6.0
+var hero_mana: float = 15.0
+var hero_max_mana: float = 77.0
+var mana_regen_per_sec: float = 4.9
 var hero_anim: String = "walk"
 var scroll_offset: float = 0.0
 var stage_elapsed: float = 0.0
@@ -1495,13 +1618,13 @@ func get_xp_required(lv: int) -> Dictionary:
 
 func get_enemy_base_hp(stg: int) -> Dictionary:
 \tvar s := float(maxi(0, stg - 1))
-\tvar base := BigNumber.mul_num(BigNumber.pow_bn(1.48, s), 35.0)
+\tvar base := BigNumber.mul_num(BigNumber.pow_bn(1.46, s), 68.0)
 \tif s <= 10.0: return base
 \treturn BigNumber.mul(base, BigNumber.pow_bn(1.018, pow(s - 10.0, 1.42)))
 
 func get_enemy_base_atk(stg: int) -> Dictionary:
 \tvar s := float(maxi(0, stg - 1))
-\tvar base := BigNumber.mul_num(BigNumber.pow_bn(1.36, s), 5.0)
+\tvar base := BigNumber.mul_num(BigNumber.pow_bn(1.35, s), 11.5)
 \tif s <= 15.0: return base
 \treturn BigNumber.mul(base, BigNumber.pow_bn(1.006, pow(s - 15.0, 1.32)))
 
@@ -1576,33 +1699,55 @@ func auto_spend_stat_points() -> void:
 \t\telse: mna_stat += 1
 \t\tstat_points -= 1
 
+func is_apex_unlocked() -> bool:
+\treturn SkillTreeData.get_unlocked_base_count(unlocked_skills) >= SkillTreeData.BASE_SKILL_COUNT
+
+func get_total_apex_level() -> int:
+\tif not is_apex_unlocked():
+\t\treturn 0
+\treturn maxi(0, apex_skill_shard_levels) + maxi(0, apex_skill_sp_levels)
+
+func get_apex_shard_bulk_cost(count: int = 1) -> Dictionary:
+\tvar total := BigNumber.make(0.0)
+\tvar qty := maxi(1, count)
+\tfor i in range(qty):
+\t\tvar lv := float(maxi(0, apex_skill_shard_levels) + i)
+\t\tvar step_cost := BigNumber.mul_num(BigNumber.pow_bn(1.55, lv), 25000.0)
+\t\ttotal = BigNumber.add(total, step_cost)
+\treturn total
+
 func recalculate_stats() -> void:
 \t_skills_cache = SkillTreeData.aggregate_effects(unlocked_skills)
+\tvar apex_lv := float(get_total_apex_level())
+\tvar apex_power_bn := BigNumber.pow_bn(1.18, apex_lv) if apex_lv > 0.0 else BigNumber.make(1.0)
 \tvar forge_bonus := get_forge_bonus_mult()
 \tvar a_lv := float(armor_inventory.get(armor_tier, {"level":0})["level"]) * forge_bonus
 \tvar hp_mult := SpriteFactory.get_armor_hp_mult(armor_tier, a_lv)
-\tvar base_hp := (95.0 + vit_stat * 26.0 + pow(float(vit_stat), 1.15) * 2.2) * hp_mult
-\thero_max_hp = BigNumber.mul_num(BigNumber.make(base_hp), maxf(0.25, 1.0 + float(_skills_cache["maxHpPct"]) + float(relics.get("titans_bloodline", 0)) * 0.35))
+\tvar base_hp := (80.0 + vit_stat * 22.0 + pow(float(vit_stat), 1.14) * 2.0) * hp_mult
+\thero_max_hp = BigNumber.mul_num(apex_power_bn, base_hp * maxf(0.25, 1.0 + float(_skills_cache["maxHpPct"]) + float(relics.get("titans_bloodline", 0)) * 0.35))
 \tif float(hero_hp["m"]) == 0.0: hero_hp = hero_max_hp.duplicate()
 
 \tvar mana_relic := float(relics.get("arcane_wellspring", 0))
-\thero_max_mana = maxf(25.0, round((40.0 + mna_stat * 16.0 + pow(float(mna_stat), 1.15) * 1.8) * maxf(0.3, 1.0 + float(_skills_cache["maxManaPct"]) + mana_relic * 0.3)))
-\tmana_regen_per_sec = maxf(1.2, (4.5 + mna_stat * 0.72) * maxf(0.3, 1.0 + float(_skills_cache["manaRegenPct"]) + mana_relic * 0.25))
+\thero_max_mana = maxf(25.0, round((50.0 + mna_stat * 12.0 + pow(float(mna_stat), 1.12) * 1.5) * maxf(0.25, 1.0 + float(_skills_cache["maxManaPct"]) + mana_relic * 0.3 + apex_lv * 0.18)))
+\tmana_regen_per_sec = maxf(1.2, (3.8 + mna_stat * 0.55) * maxf(0.25, 1.0 + float(_skills_cache["manaRegenPct"]) + mana_relic * 0.25 + apex_lv * 0.18))
 \thero_mana = minf(hero_mana, hero_max_mana)
 
 func get_attack_speed() -> float:
-\treturn minf(30.0, (0.88 + dex_stat * 0.032) * maxf(0.3, 1.0 + float(_skills_cache.get("attackSpeedPct", 0.0)) + float(relics.get("swiftness_aura", 0)) * 0.10))
+\tvar apex_lv := float(get_total_apex_level())
+\treturn minf(30.0, (0.85 + dex_stat * 0.03) * maxf(0.25, 1.0 + float(_skills_cache.get("attackSpeedPct", 0.0)) + float(relics.get("swiftness_aura", 0)) * 0.10 + apex_lv * 0.06))
 
 func get_regen_per_sec() -> Dictionary:
-\tvar rate := (0.045 + float(vit_stat) * 0.0018) * maxf(0.2, 1.0 + float(_skills_cache.get("regenPct", 0.0)))
+\tvar rate := (0.038 + float(vit_stat) * 0.0016) * maxf(0.2, 1.0 + float(_skills_cache.get("regenPct", 0.0)))
 \treturn BigNumber.mul_num(hero_max_hp, rate)
 
 func get_crit_chance() -> float:
+\tvar apex_lv := float(get_total_apex_level())
 \tvar sw: Dictionary = SpriteFactory.SWORD_TIERS[clampi(sword_tier, 0, SpriteFactory.SWORD_TIERS.size() - 1)]
-\treturn maxf(0.0, 0.06 + float(sw["crit"]) + float(_skills_cache.get("critChance", 0.0)) + float(relics.get("critical_singularity", 0)) * 0.02)
+\treturn maxf(0.0, 0.06 + float(sw["crit"]) + float(_skills_cache.get("critChance", 0.0)) + float(relics.get("critical_singularity", 0)) * 0.02 + apex_lv * 0.04)
 
 func get_crit_damage() -> float:
-\treturn maxf(1.0, 1.6 + float(_skills_cache.get("critDamage", 0.0)) + float(relics.get("critical_singularity", 0)) * 0.30)
+\tvar apex_lv := float(get_total_apex_level())
+\treturn maxf(1.0, 1.6 + float(_skills_cache.get("critDamage", 0.0)) + float(relics.get("critical_singularity", 0)) * 0.30 + apex_lv * 0.25)
 
 func _roll_crit_tier(chance: float, bonus: int = 0) -> int:
 \tvar safe := maxf(0.0, chance)
@@ -1610,16 +1755,19 @@ func _roll_crit_tier(chance: float, bonus: int = 0) -> int:
 \treturn base_t + (1 if randf() < (safe - float(base_t)) else 0) + bonus
 
 func get_hero_damage() -> Dictionary:
+\tvar apex_lv := float(get_total_apex_level())
+\tvar apex_power_bn := BigNumber.pow_bn(1.18, apex_lv) if apex_lv > 0.0 else BigNumber.make(1.0)
 \tvar forge_bonus := get_forge_bonus_mult()
 \tvar s_lv := float(sword_inventory.get(sword_tier, {"level":0})["level"]) * forge_bonus
 \tvar sw_mult := SpriteFactory.get_sword_dmg_mult(sword_tier, s_lv)
-\tvar base_dmg := (12.0 + str_stat * 4.5 + pow(float(str_stat), 1.18) * 0.45) * sw_mult
-\tvar might_bn := BigNumber.pow_bn(1.35, float(relics.get("astral_might", 0)))
+\tvar base_dmg := (6.0 + str_stat * 2.2 + pow(float(str_stat), 1.15) * 0.35) * sw_mult
+\tvar might_bn := BigNumber.mul(BigNumber.pow_bn(1.35, float(relics.get("astral_might", 0))), apex_power_bn)
 \treturn BigNumber.mul_num(might_bn, base_dmg * maxf(0.25, 1.0 + float(_skills_cache.get("damagePct", 0.0))))
 
 func get_special_wave_multiplier() -> float:
-\tvar overload := 1.0 + float(relics.get("overload_wave", 0)) * 0.30
-\treturn (2.2 + hero_max_mana * 0.04) * maxf(0.35, 1.0 + float(_skills_cache.get("specialDamagePct", 0.0))) * overload
+\tvar apex_lv := float(get_total_apex_level())
+\tvar spec_pct := float(_skills_cache.get("specialDamagePct", 0.0)) + float(relics.get("overload_wave", 0)) * 0.30 + apex_lv * 0.22
+\treturn (1.6 + maxf(0.0, hero_max_mana - 50.0) * 0.012) * maxf(0.25, 1.0 + spec_pct)
 
 func get_wave_retention() -> float:
 \treturn clampf(0.50 + float(_skills_cache.get("waveRetentionBonus", 0.0)), 0.35, 0.75)
@@ -1637,21 +1785,79 @@ func get_dps_estimate() -> Dictionary:
 \tvar spec := BigNumber.mul_num(BigNumber.mul(get_special_wave_damage(), expected_crit), casts)
 \treturn BigNumber.add(phys, spec)
 
-func get_next_skill_point_cost() -> Dictionary:
-\tvar n := float(maxi(0, skill_points_purchased))
+func get_skill_point_cost_at(idx: int) -> Dictionary:
+\tvar n := float(maxi(0, idx))
 \tvar raw := BigNumber.add(BigNumber.mul_num(BigNumber.pow_bn(1.145, n), 2.0), BigNumber.make(1.5 * n))
-\tvar disc := pow(0.955, float(maxi(0, int(relics.get("constellation_awakening", 0)))))
+\tvar disc := pow(0.955, float(maxi(0, int(relics.get("skillful_awakening", 0)))))
 \tvar res := BigNumber.mul_num(raw, disc)
 \treturn res if BigNumber.gte(res, BigNumber.make(1.0)) else BigNumber.make(1.0)
 
-func buy_skill_point() -> bool:
-\tvar cost := get_next_skill_point_cost()
+func get_next_skill_point_cost() -> Dictionary:
+\treturn get_skill_point_cost_at(skill_points_purchased)
+
+func get_skill_point_bulk_cost(count: int = 1) -> Dictionary:
+\tvar total := BigNumber.make(0.0)
+\tvar qty := maxi(1, count)
+\tfor i in range(qty):
+\t\ttotal = BigNumber.add(total, get_skill_point_cost_at(skill_points_purchased + i))
+\treturn total
+
+func buy_skill_points(count: int = 1) -> bool:
+\tvar qty := maxi(1, count)
+\tvar cost := get_skill_point_bulk_cost(qty)
 \tif not BigNumber.gte(astral_shards, cost):
 \t\treturn false
 \tastral_shards = BigNumber.sub(astral_shards, cost)
 \tif float(astral_shards["m"]) < 0.0: astral_shards = BigNumber.make(0.0)
-\tskill_points += 1
-\tskill_points_purchased += 1
+\tskill_points += qty
+\tskill_points_purchased += qty
+\tSaveSystem.save_game()
+\tstate_changed.emit()
+\treturn true
+
+func buy_skill_point() -> bool:
+\treturn buy_skill_points(1)
+
+func unlock_skill(node_id: String) -> bool:
+\tif node_id == SkillTreeData.APEX_SKILL_ID:
+\t\tif skill_points > 0:
+\t\t\treturn upgrade_apex_with_sp(1)
+\t\treturn upgrade_apex_with_shards(1)
+\tif not SkillTreeData.can_unlock(node_id, unlocked_skills, skill_points):
+\t\treturn false
+\tunlocked_skills[node_id] = true
+\tskill_points -= 1
+\trecalculate_stats()
+\tSaveSystem.save_game()
+\tstate_changed.emit()
+\treturn true
+
+func upgrade_apex_with_sp(count: int = 1) -> bool:
+\tif not is_apex_unlocked() or skill_points <= 0:
+\t\treturn false
+\tvar spend := skill_points if count < 0 else mini(skill_points, maxi(1, count))
+\tif spend <= 0:
+\t\treturn false
+\tskill_points -= spend
+\tapex_skill_sp_levels += spend
+\tunlocked_skills[SkillTreeData.APEX_SKILL_ID] = true
+\trecalculate_stats()
+\tSaveSystem.save_game()
+\tstate_changed.emit()
+\treturn true
+
+func upgrade_apex_with_shards(count: int = 1) -> bool:
+\tif not is_apex_unlocked():
+\t\treturn false
+\tvar qty := maxi(1, count)
+\tvar cost := get_apex_shard_bulk_cost(qty)
+\tif not BigNumber.gte(astral_shards, cost):
+\t\treturn false
+\tastral_shards = BigNumber.sub(astral_shards, cost)
+\tif float(astral_shards["m"]) < 0.0: astral_shards = BigNumber.make(0.0)
+\tapex_skill_shard_levels += qty
+\tunlocked_skills[SkillTreeData.APEX_SKILL_ID] = true
+\trecalculate_stats()
 \tSaveSystem.save_game()
 \tstate_changed.emit()
 \treturn true
@@ -1664,18 +1870,18 @@ func get_relic_cost(relic_id: String) -> Dictionary:
 
 func _can_clear_stage(stg: int, waystone_lv: int) -> bool:
 \tvar w := mini(30, maxi(0, waystone_lv))
-\tvar kill_budget := BigNumber.mul_num(get_dps_estimate(), 2.6 + float(w) * 0.06)
+\tvar kill_budget := BigNumber.mul_num(get_dps_estimate(), 5.5 + float(w) * 0.12)
 \tif not BigNumber.gte(kill_budget, get_enemy_base_hp(stg)):
 \t\treturn false
 \tvar forge_bonus := get_forge_bonus_mult()
 \tvar a_lv := float(armor_inventory.get(armor_tier, {"level":0})["level"]) * forge_bonus
-\tvar flat_armor := SpriteFactory.get_armor_defense(armor_tier, a_lv) + float(_skills_cache.get("flatArmor", 0.0)) + float(relics.get("titans_bloodline", 0)) * 25.0
+\tvar flat_armor := SpriteFactory.get_armor_defense(armor_tier, a_lv) + float(_skills_cache.get("flatArmor", 0.0)) + float(relics.get("titans_bloodline", 0)) * 25.0 + float(get_total_apex_level()) * 25.0
 \tvar dr := clampf(float(_skills_cache.get("damageReduction", 0.0)), 0.0, 0.80)
 \tvar raw_atk := get_enemy_base_atk(stg)
 \tvar after_arm := BigNumber.sub(raw_atk, BigNumber.make(flat_armor))
-\tvar min_chip := BigNumber.mul_num(raw_atk, 0.12)
+\tvar min_chip := BigNumber.mul_num(raw_atk, 0.15)
 \tvar eff_hit := BigNumber.mul_num(after_arm if BigNumber.gte(after_arm, min_chip) else min_chip, 1.0 - dr)
-\tvar hits := maxf(3.0, 5.0 - float(w) * 0.06)
+\tvar hits := maxf(3.5, 5.5 - float(w) * 0.06)
 \treturn BigNumber.gte(hero_max_hp, BigNumber.mul_num(eff_hit, hits))
 
 func compute_power_scaled_start_stage(waystone_lv: int, prev_highest: int) -> int:
@@ -1711,7 +1917,7 @@ func _crit_tier_color(tier: int) -> Color:
 
 func spawn_stage() -> void:
 \tenemies.clear(); projectiles.clear(); mana_waves.clear(); chests.clear(); floating_texts.clear()
-\thero_x = 16.0; hero_hp = hero_max_hp.duplicate(); hero_mana = minf(hero_mana, hero_max_mana * 0.25); hero_anim = "walk"
+\thero_x = 16.0; hero_hp = hero_max_hp.duplicate(); hero_mana = minf(hero_mana, hero_max_mana * 0.20); hero_anim = "walk"
 \tstage_elapsed = 0.0; died_this_stage = false
 \tvar base_hp := get_enemy_base_hp(stage)
 \tvar base_atk := get_enemy_base_atk(stage)
@@ -1746,17 +1952,18 @@ func spawn_stage() -> void:
 \t\t\t})
 \t\t\tcontinue
 \t\tvar def: Dictionary = pool[pool.size() - 1] if is_boss else (pool[maxi(0, pool.size() - 2)] if is_mini else pool[(i + stage) % maxi(1, pool.size() - 1)])
-\t\tvar hp_m := (5.2 if is_boss else (2.8 if is_mini else 1.0)) * float(def["hp_f"])
+\t\tvar hp_m := (3.6 if is_boss else (2.4 if is_mini else 1.0)) * float(def["hp_f"])
 \t\tvar max_hp := BigNumber.mul_num(base_hp, hp_m)
 \t\tenemies.append({
 \t\t\t"id": def["id"],
 \t\t\t"x": usable_start + step * float(i), "hp": max_hp.duplicate(), "max_hp": max_hp,
-\t\t\t"atk": BigNumber.mul_num(base_atk, (1.9 if is_boss else (1.45 if is_mini else 1.0)) * float(def["atk_f"])),
+\t\t\t"atk": BigNumber.mul_num(base_atk, (1.45 if is_boss else (1.25 if is_mini else 1.0)) * float(def["atk_f"])),
 \t\t\t"xp": BigNumber.mul_num(base_xp, (4.5 if is_boss else (2.4 if is_mini else 0.85)) * float(def["xp_f"])),
+\t\t\t"atk_interval": float(def.get("atk_int", 1.75)),
 \t\t\t"ranged": def["ranged"], "range_px": float(def.get("range_px", 120)), "hovering": def["hovering"],
 \t\t\t"primary": def["primary"], "secondary": def["secondary"], "accent": def["accent"],
 \t\t\t"is_mini": is_mini, "is_boss": is_boss, "is_gigantic_boss": false,
-\t\t\t"cd": 0.9, "flash": 0.0, "dead": false
+\t\t\t"cd": 0.65 + float(i % 3) * 0.2, "flash": 0.0, "dead": false
 \t\t})
 
 func tick(raw_delta: float) -> void:
@@ -1796,9 +2003,9 @@ func _step_single(delta: float) -> void:
 \t\t\thero_x = 16.0; hero_hp = hero_max_hp.duplicate(); hero_anim = "walk"
 \t\treturn
 
-\t# Mana Regeneration & Auto-Firing Sword-Element Special Wave (fires when an enemy is within engagement range)
+\t# Mana Regeneration & Auto-Firing Sword-Element Special Wave (fires when an enemy is in close engagement range)
 \thero_mana = minf(hero_max_mana, hero_mana + mana_regen_per_sec * delta)
-\tvar max_wave_trigger_dist := minf(stage_width * 0.45, 520.0)
+\tvar max_wave_trigger_dist := 220.0
 \tvar has_target := false
 \tfor e in enemies:
 \t\tif not e["dead"] and float(e["x"]) > hero_x and (float(e["x"]) - hero_x) <= max_wave_trigger_dist:
@@ -1896,7 +2103,7 @@ func _step_single(delta: float) -> void:
 \t\t\t\t\t\t_push_float(float(target["x"]) - 36.0, -34.0, str(target.get("signature", "TITAN SLAM!")), target["accent"])
 \t\t\t\t\t_damage_hero(swing_dmg, target)
 \t\t\t\telse:
-\t\t\t\t\ttarget["cd"] = 1.75
+\t\t\t\t\ttarget["cd"] = float(target.get("atk_interval", 1.75))
 \t\t\t\t\t_damage_hero(target["atk"], target)
 \telse:
 \t\thero_anim = "walk"; _out_of_combat += delta
@@ -1939,9 +2146,9 @@ func _on_enemy_killed(target: Dictionary) -> void:
 func _damage_hero(incoming: Dictionary, attacker) -> void:
 \tvar forge_bonus := get_forge_bonus_mult()
 \tvar a_lv := float(armor_inventory.get(armor_tier, {"level":0})["level"]) * forge_bonus
-\tvar flat_armor := SpriteFactory.get_armor_defense(armor_tier, a_lv) + float(_skills_cache.get("flatArmor", 0.0)) + float(relics.get("titans_bloodline", 0)) * 25.0
+\tvar flat_armor := SpriteFactory.get_armor_defense(armor_tier, a_lv) + float(_skills_cache.get("flatArmor", 0.0)) + float(relics.get("titans_bloodline", 0)) * 25.0 + float(get_total_apex_level()) * 25.0
 \tvar after_arm := BigNumber.sub(incoming, BigNumber.make(flat_armor))
-\tvar min_chip := BigNumber.mul_num(incoming, 0.12)
+\tvar min_chip := BigNumber.mul_num(incoming, 0.15)
 \tvar base_hit: Dictionary = after_arm if BigNumber.gte(after_arm, min_chip) else min_chip
 \tvar taken := BigNumber.mul_num(base_hit, 1.0 - clampf(float(_skills_cache.get("damageReduction", 0.0)), 0.0, 0.80))
 \t# Anti-one-shot cap for Gigantic Boss duels so fights remain tense back-and-forth exchanges
@@ -2071,10 +2278,13 @@ func _complete_stage() -> void:
 \tSaveSystem.save_game(); spawn_stage(); state_changed.emit()
 
 func respec_skills() -> void:
-\tvar refunded := 0
-\tfor k in unlocked_skills.keys():
-\t\tif unlocked_skills[k]: refunded += 1
-\tunlocked_skills.clear(); skill_points += refunded; recalculate_stats(); SaveSystem.save_game(); state_changed.emit()
+\tvar refunded := SkillTreeData.get_unlocked_base_count(unlocked_skills) + maxi(0, apex_skill_sp_levels)
+\tif refunded <= 0:
+\t\treturn
+\tunlocked_skills.clear()
+\tapex_skill_sp_levels = 0
+\tskill_points += refunded
+\trecalculate_stats(); SaveSystem.save_game(); state_changed.emit()
 
 func export_base64_save() -> String:
 \tvar raw := JSON.stringify(SaveSystem.serialize_state())
@@ -2101,7 +2311,8 @@ func hard_reset() -> void:
 \tstr_stat = 2; vit_stat = 2; dex_stat = 2; mna_stat = 2
 \tarmor_tier = 0; sword_tier = 0; _init_inventories(0)
 \tauto_fuse_duplicates = false; auto_allocate_stats = false; safe_start_enabled = true
-\tunlocked_skills.clear(); stage = 1; highest_stage = 1; run_start_stage = 1; lock_stage = false
+\tunlocked_skills.clear(); apex_skill_shard_levels = 0; apex_skill_sp_levels = 0
+\tstage = 1; highest_stage = 1; run_start_stage = 1; lock_stage = false
 \tascensions = 0; astral_shards = BigNumber.make(0.0); relics.clear(); active_speed = 1
 \tstages_cleared_this_run = 0; consecutive_stage_deaths = 0
 \trecalculate_stats(); spawn_stage(); SaveSystem.save_game(); state_changed.emit()
@@ -2137,6 +2348,8 @@ func serialize_state() -> Dictionary:
 \t\t"safe_start_enabled": GameEngine.safe_start_enabled,
 \t\t"run_start_stage": GameEngine.run_start_stage,
 \t\t"unlocked_skills": GameEngine.unlocked_skills,
+\t\t"apex_skill_shard_levels": GameEngine.apex_skill_shard_levels,
+\t\t"apex_skill_sp_levels": GameEngine.apex_skill_sp_levels,
 \t\t"stage": GameEngine.stage, "highest_stage": GameEngine.highest_stage,
 \t\t"lock_stage": GameEngine.lock_stage, "ascensions": GameEngine.ascensions,
 \t\t"astral_shards": GameEngine.astral_shards, "relics": GameEngine.relics
@@ -2190,6 +2403,8 @@ func apply_dict(d: Dictionary) -> void:
 \tGameEngine.auto_allocate_stats = bool(d.get("auto_allocate_stats", false))
 \tGameEngine.safe_start_enabled = bool(d.get("safe_start_enabled", true))
 \tGameEngine.unlocked_skills = d.get("unlocked_skills", {})
+\tGameEngine.apex_skill_shard_levels = maxi(0, int(d.get("apex_skill_shard_levels", 0)))
+\tGameEngine.apex_skill_sp_levels = maxi(0, int(d.get("apex_skill_sp_levels", 0)))
 \tGameEngine.stage = maxi(1, int(d.get("stage", 1)))
 \tGameEngine.highest_stage = maxi(GameEngine.stage, int(d.get("highest_stage", 1)))
 \tGameEngine.run_start_stage = clampi(int(d.get("run_start_stage", 1)), 1, GameEngine.highest_stage)
@@ -2222,9 +2437,15 @@ func apply_dict(d: Dictionary) -> void:
       content: buildArmorThumbCanvasGd(),
     },
     {
+      path: 'scripts/SkillWebCanvas.gd',
+      language: 'gdscript',
+      summary: `Interactive pan-and-zoom branching Constellation Skill Web canvas rendering all ${SKILL_NODES.length} nodes, parent-child connecting lines, 4 wing column zones, Row 19 Ultimates, and the Row 21 Infinite Finale.`,
+      content: buildSkillWebCanvasGd(),
+    },
+    {
       path: 'scripts/PopupWindowManager.gd',
       language: 'gdscript',
-      summary: `Unified single-window themed Command Hub combining Knight & Realm (Vitality/Mana/XP bars + STR/VIT/DEX/MNA), animated Armory & Forge (all ${ARMOR_TIERS.length} armors & ${SWORD_TIERS.length} swords), ${SKILL_NODES.length}-node Skill Web, ${ASCENSION_RELICS.length} Ascension Relics, and Multi-Monitor Settings.`,
+      summary: `Unified single-window themed Command Hub (opened via taskbar icon) combining Knight & Realm, animated Armory & Forge, interactive branching ${SKILL_NODES.length}-node Constellation Skill Web, ${ASCENSION_RELICS.length} Ascension Relics, and Multi-Monitor Settings.`,
       content: buildPopupWindowManagerGd(),
     },
     {
@@ -2248,10 +2469,10 @@ A **100-pixel-tall**, transparent, always-on-top Windows desktop idle RPG anchor
 ## Key Features
 - **Multi-Monitor Support & Auto-Width Docking:** Open **Settings** from the unified character window to switch which monitor hosts the overlay—or press \`Win + Shift + Left/Right\`—and the 100px strip automatically resizes to match the full usable width of that monitor.
 - **Full-Visibility 100px Overlay:** All trees, bushes, rocks, parallax silhouettes, all 11 stage enemies, loot chests, Mana Special Waves, and floating combat numbers render crisply across the full width of your screen without Windows \`SetWindowRgn\` clipping.
-- **Unified Single-Window Command Hub:** Clicking the knight or ground strip opens ONE cohesive, living-biome-themed window containing:
+- **Non-Clickable Overlay & Taskbar Trigger:** The overlay is 100% click-through without clipping sprites or showing a black telemetry bar. Left-click the running **Taskbar Knight** icon in your Windows taskbar (or system tray) to open the unified Command Hub:
   1. **Knight & Realm:** Live animated biome diorama, color-coordinated Vitality (HP), Mana Wave, and 2x Experience Curve bars, STR/VIT/DEX/MNA attribute cards, stage controls, and speed stepper.
   2. **Armory & Forge:** All ${ARMOR_TIERS.length} Armor Plates and ${SWORD_TIERS.length} Swords visible (including unacquired tiers!) with live animated thumbnails and an interactive Knight Preview Stage supporting Idle/Walk/Attack/Chest/Death animations.
-  3. **Constellation Skill Web:** All ${SKILL_NODES.length} persistent nodes color-coded by wing with Astral Shard SP purchasing and 0-penalty Respec.
+  3. **Interactive Constellation Skill Web:** Pan-and-zoom branching constellation web displaying all ${SKILL_NODES.length} persistent nodes across 4 Wing Zones, Row 19 Ultimates, and the Row 21 Infinite Finale with glowing parent-child paths, Astral Shard SP purchasing, and 0-penalty Respec.
   4. **Ascension & Relics:** ${ASCENSION_RELICS.length} Relics and Power-Scaled Ascension Starts.
   5. **Settings:** Monitor switcher, Overlay rendering mode, Always-on-Top toggle, automation toggles, Base64 save backup/restore, and Quit Game.
 

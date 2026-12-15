@@ -7,7 +7,7 @@ import {
   SWORD_TIERS,
 } from '../game/gameData';
 import { drawGiganticBiomeBoss } from '../game/giganticBossRenderer';
-import { getXpRequired, LiveSimulationState } from '../game/idleEngine';
+import { LiveSimulationState } from '../game/idleEngine';
 import {
   drawBiomeGroundAndProps,
   drawHeroKnight,
@@ -22,7 +22,6 @@ interface TaskbarOverlayCanvasProps {
   overlayHeight: 100 | 200;
   showPassthroughMask: boolean;
   onWidthChange: (w: number) => void;
-  onOverlayClick: () => void;
 }
 
 /**
@@ -35,7 +34,6 @@ export const TaskbarOverlayCanvas: React.FC<TaskbarOverlayCanvasProps> = ({
   overlayHeight,
   showPassthroughMask,
   onWidthChange,
-  onOverlayClick,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -93,15 +91,10 @@ export const TaskbarOverlayCanvas: React.FC<TaskbarOverlayCanvasProps> = ({
             ctx.translate(shakeX, 0);
           }
 
-          // Optional click-through mask visualizer mirroring Godot's window_set_mouse_passthrough()
+          // Optional click-through mask visualizer mirroring OS-level WS_EX_TRANSPARENT passthrough
           if (showPassthroughMask) {
             ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
-            ctx.fillRect(0, 0, w, groundY - 40);
-            ctx.fillStyle = 'rgba(217, 155, 38, 0.24)';
-            ctx.fillRect(0, groundY - 2, w, 18);
-            ctx.strokeStyle = '#D99B26';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(Math.floor(st.heroX - 6), groundY - 42, 42, 44);
+            ctx.fillRect(0, 0, w, h);
             if (h === 200) {
               ctx.save();
               ctx.setLineDash([5, 4]);
@@ -220,7 +213,6 @@ export const TaskbarOverlayCanvas: React.FC<TaskbarOverlayCanvasProps> = ({
           // Hero Overhead Compact HP & Mana Gauges (clearly visible in bottom 100px space)
           const hpRatio = bnRatio(st.heroHp, st.derived.maxHp);
           const manaRatio = Math.max(0, Math.min(1, st.heroMana / Math.max(1, st.derived.maxMana)));
-          const xpRatio = bnRatio(st.snapshot.xp, getXpRequired(st.snapshot.level));
 
           if (st.heroDeathTimer <= 0) {
             const hbX = Math.floor(st.heroX - 2);
@@ -315,15 +307,6 @@ export const TaskbarOverlayCanvas: React.FC<TaskbarOverlayCanvasProps> = ({
           ctx.fillRect(0, h - 2, w, 2);
           ctx.fillStyle = biome.hudAccent;
           ctx.fillRect(0, h - 2, Math.floor(w * stagePct), 2);
-
-          // Compact right-corner telemetry strip embedded cleanly into the 16px ground lip
-          const hudText = `STG ${st.snapshot.stage} · ${biome.name.toUpperCase()} · LV ${st.snapshot.level} · HP ${bnFormat(st.heroHp, 0)} · MP ${Math.floor(manaRatio * 100)}% · XP ${Math.floor(xpRatio * 100)}%`;
-          ctx.font = '600 10px "JetBrains Mono", monospace';
-          const textW = ctx.measureText(hudText).width;
-          ctx.fillStyle = 'rgba(14, 18, 24, 0.84)';
-          ctx.fillRect(w - textW - 16, h - 15, textW + 12, 12);
-          ctx.fillStyle = '#F1F5F9';
-          ctx.fillText(hudText, w - textW - 10, h - 14);
         }
       }
       rafId = requestAnimationFrame(renderFrame);
@@ -336,16 +319,14 @@ export const TaskbarOverlayCanvas: React.FC<TaskbarOverlayCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full select-none overflow-hidden ${
+      className={`pointer-events-none relative w-full select-none overflow-hidden ${
         overlayHeight === 200 ? 'h-[200px]' : 'h-[100px]'
       }`}
-      title="Click the ground strip or knight to open Hero & Stage Summary"
     >
       <canvas
         ref={canvasRef}
         height={overlayHeight}
-        onClick={onOverlayClick}
-        className={`pixelated block w-full cursor-pointer ${
+        className={`pixelated pointer-events-none block w-full ${
           overlayHeight === 200 ? 'h-[200px]' : 'h-[100px]'
         }`}
       />
@@ -353,11 +334,11 @@ export const TaskbarOverlayCanvas: React.FC<TaskbarOverlayCanvasProps> = ({
         <div className="pointer-events-none absolute top-1.5 left-2.5 flex items-center gap-3 text-[10px] font-mono text-sky-200 bg-[#0E1218]/85 px-2.5 py-0.5 border border-sky-400/35">
           <span>
             {overlayHeight === 200
-              ? '200px Boss Expansion (100px Standard Limit Dashed)'
-              : 'Upper Sky (100px Bar): Click-Through (mouse_passthrough excluded)'}
+              ? 'Full 200px Boss Overlay: 100% Click-Through (Non-Clickable)'
+              : 'Full 100px Overlay: 100% Click-Through (Non-Clickable)'}
           </span>
           <span className="text-[#D99B26]">·</span>
-          <span className="text-[#F0B849]">Gold Polygon: Interactive Ground, Hero &amp; Boss</span>
+          <span className="text-[#F0B849]">Left-Click Taskbar Icon Below to Open Command Hub</span>
         </div>
       )}
     </div>

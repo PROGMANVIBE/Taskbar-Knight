@@ -292,7 +292,7 @@ export function getXpRequired(level: number): BigNum {
  */
 export function getEnemyBaseHp(stage: number): BigNum {
   const s = Math.max(0, stage - 1);
-  const base = bnMulNum(bnPow(1.48, s), 35);
+  const base = bnMulNum(bnPow(1.46, s), 68);
   if (s <= 10) return base;
   const overCritScale = bnPow(1.018, Math.pow(s - 10, 1.42));
   return bnMul(base, overCritScale);
@@ -300,7 +300,7 @@ export function getEnemyBaseHp(stage: number): BigNum {
 
 export function getEnemyBaseAtk(stage: number): BigNum {
   const s = Math.max(0, stage - 1);
-  const base = bnMulNum(bnPow(1.36, s), 5);
+  const base = bnMulNum(bnPow(1.35, s), 11.5);
   if (s <= 15) return base;
   return bnMul(base, bnPow(1.006, Math.pow(s - 15, 1.32)));
 }
@@ -406,17 +406,17 @@ function canComfortablyClearStage(
 ): boolean {
   const s = Math.max(1, Math.floor(stage));
   const clampedWaystone = Math.min(30, Math.max(0, waystoneLv));
-  const killTimeBudget = 2.6 + clampedWaystone * 0.06; // 2.6s -> 4.4s
+  const killTimeBudget = 5.5 + clampedWaystone * 0.12; // 5.5s -> 9.1s back-and-forth combat pacing
   const killBudget = bnMulNum(derived.dpsEstimate, killTimeBudget);
   const enemyHp = getEnemyBaseHp(s);
   if (!bnGte(killBudget, enemyHp)) return false;
 
   const rawAtk = getEnemyBaseAtk(s);
   const afterArmor = bnSub(rawAtk, bnFromNumber(derived.flatArmor));
-  const minChip = bnMulNum(rawAtk, 0.12);
+  const minChip = bnMulNum(rawAtk, 0.15);
   const baseTaken = bnGte(afterArmor, minChip) ? afterArmor : minChip;
   const effectiveHit = bnMulNum(baseTaken, 1 - derived.damageReduction);
-  const hitsToSurvive = Math.max(3.0, 5.0 - clampedWaystone * 0.06); // 5.0 -> 3.2 hits
+  const hitsToSurvive = Math.max(3.5, 5.5 - clampedWaystone * 0.06); // 5.5 -> 3.7 hits
   const survivalPool = bnAdd(derived.maxHp, derived.maxShield);
   return bnGte(survivalPool, bnMulNum(effectiveHit, hitsToSurvive));
 }
@@ -666,27 +666,28 @@ export function computeDerivedStats(
   const safeAspdMult = Math.max(0.25, 1 + attackSpeedPct);
   const safeWalkMult = Math.max(0.3, 1 + moveSpeedPct + r('chrono_stride') * 0.12);
 
-  const baseDamage = (12 + snap.str * 4.5 + Math.pow(snap.str, 1.18) * 0.45) * swordMult;
+  const baseDamage = (6 + snap.str * 2.2 + Math.pow(snap.str, 1.15) * 0.35) * swordMult;
   const damage = bnMulNum(relicMightBn, baseDamage * safeDmgMult);
 
-  const baseMaxHp = (95 + snap.vit * 26 + Math.pow(snap.vit, 1.15) * 2.2) * armorHpMult;
+  const baseMaxHp = (80 + snap.vit * 22 + Math.pow(snap.vit, 1.14) * 2.0) * armorHpMult;
   const maxHp = bnMulNum(apexPowerBn, baseMaxHp * safeHpMult);
   const maxShield = bnMulNum(maxHp, Math.max(0, shieldPctMaxHp));
 
-  const regenBaseRate = 0.045 + snap.vit * 0.0018;
+  const regenBaseRate = 0.038 + snap.vit * 0.0016;
   const regenPerSec = bnMulNum(maxHp, regenBaseRate * safeRegenMult);
 
-  // Mana Core Stat Calculations
+  // Mana Core Stat Calculations (chunks enemies meaningfully without one-shotting at Level 1)
   const maxMana = Math.round(
-    (40 + snap.mna * 16 + Math.pow(snap.mna, 1.15) * 1.8) * Math.max(0.25, 1 + maxManaPct)
+    (50 + snap.mna * 12 + Math.pow(snap.mna, 1.12) * 1.5) * Math.max(0.25, 1 + maxManaPct)
   );
-  const manaRegenPerSec = (4.5 + snap.mna * 0.72) * Math.max(0.25, 1 + manaRegenPct);
-  const specialWaveMultiplier = (2.2 + maxMana * 0.04) * Math.max(0.25, 1 + specialDamagePct);
+  const manaRegenPerSec = (3.8 + snap.mna * 0.55) * Math.max(0.25, 1 + manaRegenPct);
+  const specialWaveMultiplier =
+    (1.6 + Math.max(0, maxMana - 50) * 0.012) * Math.max(0.25, 1 + specialDamagePct);
   const specialWaveDamage = bnMulNum(damage, specialWaveMultiplier);
   const waveRetentionRatio = Math.min(0.75, 0.5 + waveRetentionBonus);
 
   // Raised cap to 30/s so infinite Swiftness Aura scales meaningfully into deep late game
-  const attackSpeed = Math.min(30.0, (0.88 + snap.dex * 0.032) * safeAspdMult);
+  const attackSpeed = Math.min(30.0, (0.85 + snap.dex * 0.03) * safeAspdMult);
   // Uncapped Multi-Tier Over-Crit: 100%+ guarantees Tier 1 and rolls for Tier 2, Tier 3, ..., Tier N!
   const uncappedCrit = Math.max(0, critChance);
   const clampedDR = Math.max(0, Math.min(0.8, damageReduction));
@@ -818,7 +819,7 @@ export class TaskbarKnightEngine {
       heroX: 16,
       heroHp: { ...derived.maxHp },
       heroShield: { ...derived.maxShield },
-      heroMana: Math.round(derived.maxMana * 0.4),
+      heroMana: Math.round(derived.maxMana * 0.2),
       heroAnim: 'walk',
       heroAnimTime: 0,
       heroAttackCooldown: 0,
@@ -1005,8 +1006,8 @@ export class TaskbarKnightEngine {
           ? pool[Math.max(0, pool.length - 2)]
           : regularPool[(s * 3 + i) % regularPool.length];
 
-      const hpMult = def.hpFactor * (isBoss ? 5.2 : isMiniBoss ? 2.8 : 1.0);
-      const atkMult = def.atkFactor * (isBoss ? 1.9 : isMiniBoss ? 1.45 : 1.0);
+      const hpMult = def.hpFactor * (isBoss ? 3.6 : isMiniBoss ? 2.4 : 1.0);
+      const atkMult = def.atkFactor * (isBoss ? 1.45 : isMiniBoss ? 1.25 : 1.0);
       const xpMult = def.xpFactor * (isBoss ? 4.5 : isMiniBoss ? 2.4 : 0.85);
 
       const maxHp = bnMulNum(baseHp, hpMult);
@@ -1122,10 +1123,14 @@ export class TaskbarKnightEngine {
       return;
     }
 
-    // Passive Mana Regeneration & Auto-Firing Sword-Wave Special Attack!
+    // Passive Mana Regeneration & Auto-Firing Sword-Wave Special Attack (within close combat engagement range)
     st.heroMana = Math.min(d.maxMana, st.heroMana + d.manaRegenPerSec * dt);
-    const hasEnemyAhead = st.enemies.some((e) => !e.dead && e.x > st.heroX);
-    if (st.heroMana >= d.maxMana && hasEnemyAhead) {
+    const hasEnemyInWaveRange = st.enemies.some((e) => {
+      if (e.dead) return false;
+      const dist = e.x - st.heroX;
+      return dist > 0 && dist <= 220;
+    });
+    if (st.heroMana >= d.maxMana && hasEnemyInWaveRange) {
       this.fireManaSpecialWave(false);
     }
 
@@ -1546,7 +1551,7 @@ export class TaskbarKnightEngine {
     st.outOfCombatTimer = 0;
 
     const afterArmor = bnSub(rawIncoming, bnFromNumber(d.flatArmor));
-    const minChip = bnMulNum(rawIncoming, 0.12);
+    const minChip = bnMulNum(rawIncoming, 0.15);
     const baseTaken = bnGte(afterArmor, minChip) ? afterArmor : minChip;
     let finalDmg = bnMulNum(baseTaken, 1 - d.damageReduction);
 

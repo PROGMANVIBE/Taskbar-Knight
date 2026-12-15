@@ -418,7 +418,7 @@ export default function App() {
                   Unobstructed 100px Desktop Overlay Mode
                 </p>
                 <p className="text-xs text-[#94A3B8] mt-1.5 max-w-md">
-                  Your knight is marching across {biome.name} on the 100px bar docked above the Windows 11 taskbar. Click the bar or Show to reopen RPG controls.
+                  Your knight is marching across {biome.name} on the click-through desktop bar above the Windows taskbar. Left-click the running Taskbar Knight icon on the taskbar below to open the Command Hub.
                 </p>
               </div>
             ))}
@@ -494,7 +494,7 @@ export default function App() {
 
         {/* Transparent Overlay Anchored Flush Above the 38px Taskbar (100px normal / 200px Gigantic Boss) */}
         <div
-          className={`absolute inset-x-0 bottom-[38px] ${
+          className={`pointer-events-none absolute inset-x-0 bottom-[38px] ${
             overlayHeight === 200 ? 'h-[200px]' : 'h-[100px]'
           }`}
         >
@@ -503,27 +503,20 @@ export default function App() {
             overlayHeight={overlayHeight}
             showPassthroughMask={showPassthroughMask}
             onWidthChange={handleWidthChange}
-            onOverlayClick={() => {
-              setActiveView('overlay');
-              setDrawerOpen(true);
-            }}
           />
         </div>
 
-        {/* Generic 38px Windows-style Taskbar Strip */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none select-none absolute inset-x-0 bottom-0 h-[38px] bg-[#141923]/92 backdrop-blur-md border-t border-white/[0.12] px-4 flex items-center justify-between text-[11px] text-[#CBD5E1]"
-        >
-          <div className="w-24 hidden sm:flex items-center gap-2 text-[#94A3B8]">
+        {/* Generic 38px Windows-style Taskbar Strip with Interactive Running Taskbar Knight Icon */}
+        <div className="select-none absolute inset-x-0 bottom-0 h-[38px] bg-[#141923]/92 backdrop-blur-md border-t border-white/[0.12] px-4 flex items-center justify-between text-[11px] text-[#CBD5E1]">
+          <div className="pointer-events-none w-24 hidden sm:flex items-center gap-2 text-[#94A3B8]">
             <span className="w-2 h-2 rounded-full bg-sky-400/80" />
             <span className="font-mono text-[10px] tracking-wide uppercase">Desktop</span>
           </div>
 
-          {/* Centered generic taskbar dock icons */}
+          {/* Centered taskbar dock icons */}
           <div className="mx-auto flex items-center gap-2">
             {/* Generic Start quad icon */}
-            <div className="w-6 h-6 rounded flex items-center justify-center bg-white/[0.06] border border-white/[0.08]">
+            <div className="pointer-events-none w-6 h-6 rounded flex items-center justify-center bg-white/[0.06] border border-white/[0.08]">
               <div className="grid grid-cols-2 gap-[1.5px]">
                 <span className="w-1.5 h-1.5 bg-sky-400 rounded-[1px]" />
                 <span className="w-1.5 h-1.5 bg-sky-300 rounded-[1px]" />
@@ -532,20 +525,55 @@ export default function App() {
               </div>
             </div>
             {/* Generic Search bar placeholder */}
-            <div className="hidden sm:flex items-center w-28 h-6 px-2.5 rounded-full bg-white/[0.07] border border-white/[0.08] text-[10px] text-[#94A3B8]">
+            <div className="pointer-events-none hidden sm:flex items-center w-28 h-6 px-2.5 rounded-full bg-white/[0.07] border border-white/[0.08] text-[10px] text-[#94A3B8]">
               Search
             </div>
             {/* Generic pinned app tiles */}
-            <div className="w-6 h-6 rounded bg-amber-400/20 border border-amber-300/30" />
-            <div className="w-6 h-6 rounded bg-sky-400/20 border border-sky-300/30" />
-            <div className="w-6 h-6 rounded bg-emerald-400/20 border border-emerald-300/30 relative">
-              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2.5 h-[2px] rounded-full bg-sky-400" />
-            </div>
-            <div className="w-6 h-6 rounded bg-violet-400/20 border border-violet-300/30" />
+            <div className="pointer-events-none w-6 h-6 rounded bg-sky-400/20 border border-sky-300/30" />
+            <div className="pointer-events-none w-6 h-6 rounded bg-emerald-400/20 border border-emerald-300/30" />
+            {/* Interactive Running Taskbar Knight Icon (Left-Click opens/toggles Command Hub) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (activeView === 'overlay') {
+                  setDrawerOpen((v) => !v);
+                } else {
+                  setActiveView('overlay');
+                  setDrawerOpen(true);
+                }
+              }}
+              title="Taskbar Knight (Running) — Left-click to open or toggle Command Hub"
+              aria-label="Open or toggle Taskbar Knight Command Hub"
+              className={`relative h-7 px-2 rounded flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                drawerOpen || activeView !== 'overlay'
+                  ? 'bg-[#D99B26]/25 border-[#F0B849]/75 text-[#FEF08A]'
+                  : 'bg-white/[0.08] border-[#D99B26]/45 text-[#F0B849] hover:bg-[#D99B26]/20'
+              }`}
+            >
+              <span className="inline-flex items-center justify-center w-4 h-4 rounded-[2px] bg-[#0E131B] border border-[#D99B26]/70">
+                <svg viewBox="0 0 12 12" className="w-3 h-3" aria-hidden="true">
+                  <rect x="4" y="1" width="4" height="2" fill="#EF4444" />
+                  <rect x="3" y="3" width="6" height="5" fill="#F0B849" />
+                  <rect x="5" y="5" width="4" height="1.5" fill="#1E293B" />
+                  <rect x="3" y="8" width="6" height="3" fill="#CD7F32" />
+                </svg>
+              </span>
+              <span className="font-mono text-[10px] font-semibold tracking-tight whitespace-nowrap">
+                Taskbar Knight
+              </span>
+              <span
+                className={`absolute -bottom-[3px] left-1/2 -translate-x-1/2 h-[2px] rounded-full transition-all ${
+                  drawerOpen || activeView !== 'overlay'
+                    ? 'w-5 bg-[#F0B849]'
+                    : 'w-2.5 bg-sky-400'
+                }`}
+              />
+            </button>
+            <div className="pointer-events-none w-6 h-6 rounded bg-violet-400/20 border border-violet-300/30" />
           </div>
 
           {/* Generic system tray */}
-          <div className="w-24 hidden sm:flex items-center justify-end gap-2.5 text-[10px] font-mono text-[#94A3B8]">
+          <div className="pointer-events-none w-24 hidden sm:flex items-center justify-end gap-2.5 text-[10px] font-mono text-[#94A3B8]">
             <span>ENG</span>
             <span className="text-[#E2E8F0]">12:00</span>
           </div>

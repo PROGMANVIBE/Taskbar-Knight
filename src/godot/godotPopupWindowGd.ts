@@ -286,20 +286,425 @@ func _draw() -> void:
 `;
 }
 
+export function buildSkillWebCanvasGd(): string {
+  return `extends Control
+## Interactive Pan-and-Zoom Branching Constellation Skill Web Canvas (Godot 4.3+)
+## Renders all ${SKILL_NODES.length} interconnected nodes, glowing parent-child constellation paths,
+## 4 Wing Column Zones with X/12 counters, Row 19 Ultimates, and the Row 21 Infinite Finale.
+
+signal node_hovered(node_id: String)
+signal node_clicked(node_id: String)
+signal camera_changed(pan_pos: Vector2, zoom_val: float)
+
+const X_UNIT := 176.0
+const Y_UNIT := 104.0
+const MIN_COL := -7.5
+const MAX_COL := 7.5
+const PAD_X := 170.0
+const PAD_Y := 120.0
+const MAX_ROW := 21.0
+const WORLD_W := (MAX_COL - MIN_COL) * X_UNIT + PAD_X * 2.0
+const WORLD_H := MAX_ROW * Y_UNIT + PAD_Y * 2.0 + 90.0
+
+const WING_ZONES := [
+\t{ "id": "juggernaut", "label": "BASTION WING", "min_col": -7.5, "max_col": -4.0, "color": Color("#60A5FA") },
+\t{ "id": "berserker", "label": "BERSERKER WING", "min_col": -3.5, "max_col": -0.35, "color": Color("#F43F5E") },
+\t{ "id": "fortune", "label": "FORTUNE WING", "min_col": 0.35, "max_col": 3.5, "color": Color("#D99B26") },
+\t{ "id": "arcanist", "label": "ARCANIST WING", "min_col": 4.0, "max_col": 7.5, "color": Color("#38BDF8") }
+]
+
+var pan: Vector2 = Vector2(-620.0, 20.0)
+var zoom: float = 0.66
+var hovered_id: String = ""
+var selected_id: String = "awakening"
+
+var _dragging: bool = false
+var _drag_moved: bool = false
+var _drag_start_mouse: Vector2 = Vector2.ZERO
+var _drag_start_pan: Vector2 = Vector2.ZERO
+var _pulse_time: float = 0.0
+var _box_style: StyleBoxFlat = null
+var _sorted_node_ids: Array = []
+
+func _ready() -> void:
+\tclip_contents = true
+\tmouse_filter = Control.MOUSE_FILTER_STOP
+\tfocus_mode = Control.FOCUS_CLICK
+\t_box_style = StyleBoxFlat.new()
+\t_sorted_node_ids = SkillTreeData.NODES.keys()
+\t_sorted_node_ids.sort_custom(func(a, b):
+\t\tvar na: Dictionary = SkillTreeData.NODES[a]
+\t\tvar nb: Dictionary = SkillTreeData.NODES[b]
+\t\tif int(na["row"]) != int(nb["row"]):
+\t\t\treturn int(na["row"]) < int(nb["row"])
+\t\treturn float(na["col"]) < float(nb["col"])
+\t)
+
+func _process(delta: float) -> void:
+\tif not is_visible_in_tree():
+\t\treturn
+\t_pulse_time += delta
+\tqueue_redraw()
+
+func node_world_pos(col: float, row: float) -> Vector2:
+\treturn Vector2((col - MIN_COL) * X_UNIT + PAD_X, row * Y_UNIT + PAD_Y)
+
+func world_to_screen(wp: Vector2) -> Vector2:
+\treturn wp * zoom + pan
+
+func screen_to_world(sp: Vector2) -> Vector2:
+\treturn (sp - pan) / maxf(0.1, zoom)
+
+func get_node_world_size(nd: Dictionary) -> Vector2:
+\tif bool(nd.get("is_apex", false)):
+\t\treturn Vector2(216.0, 82.0)
+\tif bool(nd.get("is_ultimate", false)):
+\t\treturn Vector2(164.0, 70.0)
+\treturn Vector2(146.0, 56.0)
+
+func set_camera(new_pan: Vector2, new_zoom: float) -> void:
+\tpan = new_pan
+\tzoom = clampf(new_zoom, 0.24, 1.25)
+\tqueue_redraw()
+
+func focus_world_point(wp: Vector2, target_zoom: float = -1.0) -> void:
+\tif target_zoom > 0.0:
+\t\tzoom = clampf(target_zoom, 0.24, 1.25)
+\tvar view := size
+\tif view.x < 40.0 or view.y < 40.0:
+\t\tview = Vector2(960.0, 400.0)
+\tpan = Vector2(view.x * 0.5 - wp.x * zoom, view.y * 0.36 - wp.y * zoom)
+\tcamera_changed.emit(pan, zoom)
+\tqueue_redraw()
+
+func focus_node_id(node_id: String, target_zoom: float = -1.0) -> void:
+\tif not SkillTreeData.NODES.has(node_id):
+\t\treturn
+\tvar nd: Dictionary = SkillTreeData.NODES[node_id]
+\tselected_id = node_id
+\tfocus_world_point(node_world_pos(float(nd["col"]), float(nd["row"])), target_zoom)
+
+func fit_overview() -> void:
+\tvar view := size
+\tif view.x < 40.0 or view.y < 40.0:
+\t\tview = Vector2(960.0, 400.0)
+\tvar fit_z := clampf(minf((view.x - 28.0) / WORLD_W, (view.y - 28.0) / WORLD_H), 0.24, 0.95)
+\tzoom = fit_z
+\tpan = Vector2((view.x - WORLD_W * zoom) * 0.5, (view.y - WORLD_H * zoom) * 0.5)
+\tcamera_changed.emit(pan, zoom)
+\tqueue_redraw()
+
+func zoom_by(factor: float, anchor: Vector2 = Vector2(-1.0, -1.0)) -> void:
+\tvar pivot := anchor if anchor.x >= 0.0 else (size * 0.5)
+\tvar world_before := screen_to_world(pivot)
+\tzoom = clampf(zoom * factor, 0.24, 1.25)
+\tpan = pivot - world_before * zoom
+\tcamera_changed.emit(pan, zoom)
+\tqueue_redraw()
+
+func _hit_test_node(screen_pos: Vector2) -> String:
+\tvar wp := screen_to_world(screen_pos)
+\tfor i in range(_sorted_node_ids.size() - 1, -1, -1):
+\t\tvar nid: String = _sorted_node_ids[i]
+\t\tvar nd: Dictionary = SkillTreeData.NODES[nid]
+\t\tvar center := node_world_pos(float(nd["col"]), float(nd["row"]))
+\t\tvar nsz := get_node_world_size(nd)
+\t\tvar rect := Rect2(center - nsz * 0.5, nsz)
+\t\tif rect.has_point(wp):
+\t\t\treturn nid
+\treturn ""
+
+func _gui_input(event: InputEvent) -> void:
+\tif event is InputEventMouseButton:
+\t\tvar mb := event as InputEventMouseButton
+\t\tif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+\t\t\tzoom_by(1.12, mb.position)
+\t\t\taccept_event()
+\t\t\treturn
+\t\tif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+\t\t\tzoom_by(0.89, mb.position)
+\t\t\taccept_event()
+\t\t\treturn
+\t\tif mb.button_index == MOUSE_BUTTON_LEFT or mb.button_index == MOUSE_BUTTON_MIDDLE or mb.button_index == MOUSE_BUTTON_RIGHT:
+\t\t\tif mb.pressed:
+\t\t\t\t_dragging = true
+\t\t\t\t_drag_moved = false
+\t\t\t\t_drag_start_mouse = mb.position
+\t\t\t\t_drag_start_pan = pan
+\t\t\t\taccept_event()
+\t\t\telse:
+\t\t\t\tvar was_drag := _drag_moved
+\t\t\t\t_dragging = false
+\t\t\t\t_drag_moved = false
+\t\t\t\tmouse_default_cursor_shape = Control.CURSOR_ARROW
+\t\t\t\tif not was_drag and mb.button_index == MOUSE_BUTTON_LEFT:
+\t\t\t\t\tvar hit := _hit_test_node(mb.position)
+\t\t\t\t\tif hit != "":
+\t\t\t\t\t\tselected_id = hit
+\t\t\t\t\t\tnode_clicked.emit(hit)
+\t\t\t\t\t\tqueue_redraw()
+\t\t\t\taccept_event()
+\telif event is InputEventMouseMotion:
+\t\tvar mm := event as InputEventMouseMotion
+\t\tif _dragging:
+\t\t\tvar delta := mm.position - _drag_start_mouse
+\t\t\tif delta.length() > 5.0:
+\t\t\t\t_drag_moved = true
+\t\t\tif _drag_moved:
+\t\t\t\tpan = _drag_start_pan + delta
+\t\t\t\tmouse_default_cursor_shape = Control.CURSOR_DRAG
+\t\t\t\tcamera_changed.emit(pan, zoom)
+\t\t\t\tqueue_redraw()
+\t\t\taccept_event()
+\t\t\treturn
+\t\tvar hit := _hit_test_node(mm.position)
+\t\tif hit != hovered_id:
+\t\t\thovered_id = hit
+\t\t\tnode_hovered.emit(hovered_id if hovered_id != "" else selected_id)
+\t\t\tqueue_redraw()
+\t\tmouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if hit != "" else Control.CURSOR_ARROW
+
+func _get_branch_color(branch: String) -> Color:
+\tif SkillTreeData.BRANCHES.has(branch):
+\t\treturn SkillTreeData.BRANCHES[branch]["accent"]
+\treturn Color("#D99B26")
+
+func _fit_text(txt: String, max_px: float, fsize: int) -> String:
+\tif max_px <= 14.0 or txt.is_empty():
+\t\treturn ""
+\tif ThemeDB.fallback_font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x <= max_px:
+\t\treturn txt
+\tvar out := txt
+\twhile out.length() > 3 and ThemeDB.fallback_font.get_string_size(out + "..", HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x > max_px:
+\t\tout = out.substr(0, out.length() - 1)
+\treturn out + ".."
+
+func _draw() -> void:
+\tvar view := size
+\tif view.x < 16.0 or view.y < 16.0:
+\t\treturn
+
+\t# 1. Deep Constellation Obsidian Backdrop + Subtle Star Dot Grid
+\tdraw_rect(Rect2(Vector2.ZERO, view), Color("#0A0E15"))
+\tvar grid_step := maxf(14.0, 28.0 * zoom)
+\tvar gx0 := fposmod(pan.x, grid_step)
+\tvar gy0 := fposmod(pan.y, grid_step)
+\tvar dot_col := Color(0.58, 0.64, 0.72, 0.14)
+\tvar x := gx0
+\twhile x < view.x:
+\t\tvar y := gy0
+\t\twhile y < view.y:
+\t\t\tdraw_rect(Rect2(x, y, 1.5, 1.5), dot_col)
+\t\t\ty += grid_step
+\t\tx += grid_step
+
+\tvar wing_counts: Dictionary = SkillTreeData.get_wing_counts(GameEngine.unlocked_skills)
+\tvar apex_total_lv: int = GameEngine.get_total_apex_level()
+\tvar apex_shard_cost: Dictionary = GameEngine.get_apex_shard_bulk_cost(1)
+\tvar can_afford_apex: bool = BigNumber.gte(GameEngine.astral_shards, apex_shard_cost)
+
+\t# 2. Four Colored Wing Column Zones (Rows 1..18)
+\tvar zone_top_w := node_world_pos(0.0, 1.0).y - 54.0
+\tvar zone_bot_w := node_world_pos(0.0, 18.0).y + 44.0
+\tfor wz in WING_ZONES:
+\t\tvar wc: Color = wz["color"]
+\t\tvar wid: String = wz["id"]
+\t\tvar left_w := node_world_pos(float(wz["min_col"]), 1.0).x - 86.0
+\t\tvar right_w := node_world_pos(float(wz["max_col"]), 1.0).x + 86.0
+\t\tvar tl := world_to_screen(Vector2(left_w, zone_top_w))
+\t\tvar br := world_to_screen(Vector2(right_w, zone_bot_w))
+\t\tvar zrect := Rect2(tl, br - tl)
+\t\tdraw_rect(zrect, Color(wc.r, wc.g, wc.b, 0.045))
+\t\tdraw_rect(zrect, Color(wc.r, wc.g, wc.b, 0.22), false, 1.0)
+\t\tvar lbl_sz := clampi(int(round(12.0 * zoom)), 8, 14)
+\t\tvar wcnt := int(wing_counts.get(wid, 0))
+\t\tvar ztitle := "%s  (%d/12)" % [str(wz["label"]), wcnt]
+\t\tdraw_string(ThemeDB.fallback_font, Vector2(tl.x + 10.0, tl.y + float(lbl_sz) + 6.0), ztitle, HORIZONTAL_ALIGNMENT_LEFT, maxf(40.0, zrect.size.x - 16.0), lbl_sz, Color(wc.r, wc.g, wc.b, 0.85))
+
+\t# 3. Row 19 Ultimates Banner & Row 21 Infinite Finale Banner
+\tvar ult_tl := world_to_screen(Vector2(node_world_pos(-7.5, 19.0).x - 95.0, node_world_pos(0.0, 19.0).y - 54.0))
+\tvar ult_br := world_to_screen(Vector2(node_world_pos(7.5, 19.0).x + 95.0, node_world_pos(0.0, 19.0).y + 52.0))
+\tvar ult_rect := Rect2(ult_tl, ult_br - ult_tl)
+\tdraw_rect(ult_rect, Color(0.85, 0.61, 0.15, 0.055))
+\tdraw_rect(ult_rect, Color(0.85, 0.61, 0.15, 0.34), false, 1.2)
+\tvar ban_sz := clampi(int(round(11.0 * zoom)), 8, 13)
+\tdraw_string(ThemeDB.fallback_font, Vector2(ult_tl.x + 12.0, ult_tl.y + float(ban_sz) + 4.0), "ROW 19 · 7 APEX ULTIMATES — REQUIRES 12 IN WING (PURE) OR 8+8 (HYBRID)", HORIZONTAL_ALIGNMENT_LEFT, maxf(60.0, ult_rect.size.x - 20.0), ban_sz, Color("#F0B849"))
+
+\tvar apex_tl := world_to_screen(Vector2(node_world_pos(-3.6, 21.0).x - 80.0, node_world_pos(0.0, 21.0).y - 58.0))
+\tvar apex_br := world_to_screen(Vector2(node_world_pos(3.6, 21.0).x + 80.0, node_world_pos(0.0, 21.0).y + 58.0))
+\tvar apex_rect := Rect2(apex_tl, apex_br - apex_tl)
+\tdraw_rect(apex_rect, Color(0.75, 0.52, 0.99, 0.065))
+\tdraw_rect(apex_rect, Color(0.75, 0.52, 0.99, 0.42), false, 1.4)
+\tvar base_done := SkillTreeData.get_unlocked_base_count(GameEngine.unlocked_skills)
+\tdraw_string(ThemeDB.fallback_font, Vector2(apex_tl.x + 12.0, apex_tl.y + float(ban_sz) + 4.0), "ROW 21 · INFINITE FINALE (%d/%d BASE SKILLS · LV.%d)" % [base_done, SkillTreeData.BASE_SKILL_COUNT, apex_total_lv], HORIZONTAL_ALIGNMENT_LEFT, maxf(60.0, apex_rect.size.x - 20.0), ban_sz, Color("#E9D5FF"))
+
+\t# Precompute lock status for every node once this frame
+\tvar status_map: Dictionary = {}
+\tfor nid in _sorted_node_ids:
+\t\tstatus_map[nid] = SkillTreeData.get_lock_status(nid, GameEngine.unlocked_skills, GameEngine.skill_points, apex_total_lv, can_afford_apex)
+
+\t# 4. Branching Constellation Parent -> Child Connecting Edges
+\tvar view_pad := Rect2(-180.0, -180.0, view.x + 360.0, view.y + 360.0)
+\tfor nid in _sorted_node_ids:
+\t\tvar nd: Dictionary = SkillTreeData.NODES[nid]
+\t\tvar parents: Array = nd["parents"]
+\t\tif parents.is_empty():
+\t\t\tcontinue
+\t\tvar child_sc := world_to_screen(node_world_pos(float(nd["col"]), float(nd["row"])))
+\t\tvar cst: Dictionary = status_map[nid]
+\t\tvar c_un := bool(cst["unlocked"])
+\t\tvar c_can := bool(cst["can_unlock"])
+\t\tvar is_hybrid_node := (str(nd["branch"]) == "hybrid") or bool(nd.get("is_tradeoff", false))
+\t\tvar is_apex_node := bool(nd.get("is_apex", false))
+\t\tvar accent := _get_branch_color(str(nd["branch"]))
+
+\t\tfor pid in parents:
+\t\t\tif not SkillTreeData.NODES.has(pid):
+\t\t\t\tcontinue
+\t\t\tvar pnd: Dictionary = SkillTreeData.NODES[pid]
+\t\t\tvar par_sc := world_to_screen(node_world_pos(float(pnd["col"]), float(pnd["row"])))
+\t\t\tif not view_pad.has_point(par_sc) and not view_pad.has_point(child_sc):
+\t\t\t\t# Still draw if segment crosses viewport bounding box
+\t\t\t\tvar seg_rect := Rect2(Vector2(minf(par_sc.x, child_sc.x), minf(par_sc.y, child_sc.y)), Vector2(absf(par_sc.x - child_sc.x) + 1.0, absf(par_sc.y - child_sc.y) + 1.0))
+\t\t\t\tif not view_pad.intersects(seg_rect):
+\t\t\t\t\tcontinue
+
+\t\t\tvar p_un := bool(GameEngine.unlocked_skills.get(pid, false))
+\t\t\tvar both_un := p_un and c_un
+\t\t\tvar line_w := maxf(1.2, (3.2 if both_un else (2.2 if (p_un and c_can) else 1.5)) * zoom)
+
+\t\t\tif both_un:
+\t\t\t\tdraw_line(par_sc, child_sc, Color(accent.r, accent.g, accent.b, 0.28), line_w + 3.0 * zoom, true)
+\t\t\t\tdraw_line(par_sc, child_sc, accent, line_w, true)
+\t\t\telif p_un and c_can:
+\t\t\t\tvar avail_c := Color("#C084FC") if is_apex_node else Color("#F0B849")
+\t\t\t\tdraw_dashed_line(par_sc, child_sc, avail_c, line_w, maxf(4.0, 8.0 * zoom), true, true)
+\t\t\telif p_un:
+\t\t\t\tvar dim_c := Color(accent.r, accent.g, accent.b, 0.42)
+\t\t\t\tif is_hybrid_node or is_apex_node:
+\t\t\t\t\tdraw_dashed_line(par_sc, child_sc, dim_c, line_w, maxf(4.0, 7.0 * zoom), true, true)
+\t\t\t\telse:
+\t\t\t\t\tdraw_line(par_sc, child_sc, dim_c, line_w, true)
+\t\t\telse:
+\t\t\t\tvar idle_c := Color(0.75, 0.52, 0.99, 0.22) if (is_hybrid_node or is_apex_node) else Color(0.58, 0.64, 0.72, 0.20)
+\t\t\t\tif is_hybrid_node or is_apex_node:
+\t\t\t\t\tdraw_dashed_line(par_sc, child_sc, idle_c, maxf(1.0, 1.3 * zoom), maxf(3.0, 6.0 * zoom), true, true)
+\t\t\t\telse:
+\t\t\t\t\tdraw_line(par_sc, child_sc, idle_c, maxf(1.0, 1.3 * zoom), true)
+
+\t# 5. Interactive Constellation Nodes
+\tvar pulse := 0.55 + 0.45 * sin(_pulse_time * 4.2)
+\tfor nid in _sorted_node_ids:
+\t\tvar nd: Dictionary = SkillTreeData.NODES[nid]
+\t\tvar center_sc := world_to_screen(node_world_pos(float(nd["col"]), float(nd["row"])))
+\t\tvar nsz := get_node_world_size(nd) * zoom
+\t\tvar nrect := Rect2(center_sc - nsz * 0.5, nsz)
+\t\tif not view_pad.intersects(nrect):
+\t\t\tcontinue
+
+\t\tvar st: Dictionary = status_map[nid]
+\t\tvar is_un := bool(st["unlocked"])
+\t\tvar can_buy := bool(st["can_unlock"])
+\t\tvar is_ult := bool(nd.get("is_ultimate", false))
+\t\tvar is_apex := bool(nd.get("is_apex", false))
+\t\tvar is_hov := (nid == hovered_id)
+\t\tvar is_sel := (nid == selected_id)
+\t\tvar accent := _get_branch_color(str(nd["branch"]))
+
+\t\t# Soft outer aura for unlocked, available, or hovered nodes
+\t\tif is_un or can_buy or is_hov:
+\t\t\tvar glow_c := Color("#FFFFFF") if is_hov else (accent if is_un else Color("#F0B849"))
+\t\t\tvar glow_a := 0.30 if is_hov else (0.20 if is_un else (0.14 + 0.14 * pulse))
+\t\t\tvar pad_g := maxf(2.0, 4.0 * zoom)
+\t\t\t_box_style.bg_color = Color(glow_c.r, glow_c.g, glow_c.b, glow_a)
+\t\t\t_box_style.border_color = Color(0, 0, 0, 0)
+\t\t\t_box_style.set_border_width_all(0)
+\t\t\t_box_style.set_corner_radius_all(maxi(3, int(round(8.0 * zoom))))
+\t\t\tdraw_style_box(_box_style, nrect.grow(pad_g))
+
+\t\t# Main Node Card
+\t\tvar bg_col := Color("#10151F")
+\t\tvar bd_col := Color(1.0, 1.0, 1.0, 0.14)
+\t\tvar bd_w := 1
+\t\tif is_un:
+\t\t\tbg_col = Color(accent.r * 0.24 + 0.05, accent.g * 0.24 + 0.06, accent.b * 0.24 + 0.09, 0.96)
+\t\t\tbd_col = accent
+\t\t\tbd_w = 2
+\t\telif can_buy:
+\t\t\tbg_col = Color("#1A2231")
+\t\t\tbd_col = Color("#C084FC") if is_apex else Color("#F0B849")
+\t\t\tbd_w = 2
+\t\telif is_ult or is_apex:
+\t\t\tbg_col = Color("#131824")
+\t\t\tbd_col = Color(accent.r, accent.g, accent.b, 0.36)
+\t\t\tbd_w = 1
+
+\t\tif is_hov or is_sel:
+\t\t\tbd_col = Color("#F8FAFC") if is_hov else Color("#FDE047")
+\t\t\tbd_w = 2
+
+\t\t_box_style.bg_color = bg_col
+\t\t_box_style.border_color = bd_col
+\t\t_box_style.set_border_width_all(bd_w)
+\t\t_box_style.set_corner_radius_all(maxi(2, int(round((8.0 if (is_ult or is_apex) else 6.0) * zoom))))
+\t\tdraw_style_box(_box_style, nrect)
+
+\t\t# Top colored wing accent bar inside the node card
+\t\tvar stripe_h := maxf(2.0, 3.0 * zoom)
+\t\tdraw_rect(Rect2(nrect.position.x + 2.0, nrect.position.y + 1.5, maxf(2.0, nrect.size.x - 4.0), stripe_h), Color(accent.r, accent.g, accent.b, 0.90 if (is_un or can_buy) else 0.38))
+
+\t\t# Node Text (scales gracefully with zoom)
+\t\tif zoom >= 0.40:
+\t\t\tvar pad_in := maxf(4.0, 7.0 * zoom)
+\t\t\tvar inner_w := maxf(16.0, nrect.size.x - pad_in * 2.0)
+\t\t\tvar title_sz := clampi(int(round((11.5 if (is_ult or is_apex) else 10.5) * zoom)), 7, 13)
+\t\t\tvar sub_sz := clampi(int(round(9.0 * zoom)), 7, 11)
+\t\t\tvar name_txt := str(nd["name"])
+\t\t\tif is_apex and apex_total_lv > 0:
+\t\t\t\tname_txt += " (Lv.%d)" % apex_total_lv
+\t\t\tvar fit_name := _fit_text(name_txt, inner_w - (14.0 if is_un else 0.0), title_sz)
+\t\t\tvar title_col := Color("#FFFFFF") if (is_un or can_buy or is_hov) else Color("#94A3B8")
+\t\t\tdraw_string(ThemeDB.fallback_font, Vector2(nrect.position.x + pad_in, nrect.position.y + stripe_h + float(title_sz) + 4.0 * zoom), fit_name, HORIZONTAL_ALIGNMENT_LEFT, inner_w, title_sz, title_col)
+
+\t\t\t# Checkmark / Star status indicator in top-right corner
+\t\t\tif is_un:
+\t\t\t\tdraw_string(ThemeDB.fallback_font, Vector2(nrect.end.x - pad_in - 10.0, nrect.position.y + stripe_h + float(title_sz) + 3.0 * zoom), "*", HORIZONTAL_ALIGNMENT_LEFT, -1, title_sz + 1, Color("#34D399"))
+\t\t\telif can_buy:
+\t\t\t\tdraw_string(ThemeDB.fallback_font, Vector2(nrect.end.x - pad_in - 10.0, nrect.position.y + stripe_h + float(title_sz) + 3.0 * zoom), "+", HORIZONTAL_ALIGNMENT_LEFT, -1, title_sz + 1, Color("#FDE047"))
+
+\t\t\t# Secondary formula line
+\t\t\tif zoom >= 0.50:
+\t\t\t\tvar form_txt := _fit_text(str(nd["formula"]), inner_w, sub_sz)
+\t\t\t\tvar form_col := Color("#34D399") if is_un else (Color("#FDE047") if can_buy else Color("#64748B"))
+\t\t\t\tdraw_string(ThemeDB.fallback_font, Vector2(nrect.position.x + pad_in, nrect.end.y - 6.0 * zoom), form_txt, HORIZONTAL_ALIGNMENT_LEFT, inner_w, sub_sz, form_col)
+\t\telse:
+\t\t\t# Zoomed-out overview: crisp glowing star core dot in center of each node
+\t\t\tvar core_col := accent if is_un else (Color("#F0B849") if can_buy else Color("#475569"))
+\t\t\tdraw_circle(center_sc, maxf(2.5, 5.0 * zoom), core_col)
+
+\t# 6. Subtle bottom-right navigation hint inside canvas
+\tvar hint := "Drag to pan  ·  Scroll to zoom (%d%%)  ·  Click any gold-bordered node to unlock" % int(round(zoom * 100.0))
+\tvar hsz := ThemeDB.fallback_font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
+\tdraw_rect(Rect2(view.x - hsz.x - 20.0, view.y - 24.0, hsz.x + 14.0, 18.0), Color(0.04, 0.06, 0.09, 0.82))
+\tdraw_string(ThemeDB.fallback_font, Vector2(view.x - hsz.x - 13.0, view.y - 11.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#94A3B8"))
+`;
+}
+
 export function buildPopupWindowManagerGd(): string {
   return `extends Node
 ## PopupWindowManager (Taskbar Knight 2.0 — Unified Single-Window Command Hub)
-## Replaces scattered popups with ONE cohesive, living-biome-themed desktop Window
-## featuring 5 fluid tabs:
+## Opened by left-clicking the running Taskbar Knight taskbar icon (or system tray icon).
+## Features 5 fluid tabs:
 ##   1. Knight & Realm   (Live Diorama, Vitality/Mana/XP bars, STR/VIT/DEX/MNA, Stage & Speed)
 ##   2. Armory & Forge   (Animated Armor & Sword preview stage + all 10 Armors & 30 Swords visible)
-##   3. Skill Web        (All ${SKILL_NODES.length} Constellation nodes with wing colors, SP shop & Respec)
+##   3. Skill Web        (Interactive pan/zoom branching ${SKILL_NODES.length}-node Constellation Web, SP shop & Respec)
 ##   4. Ascension        (Astral Shards, Power-Scaled Start & all ${ASCENSION_RELICS.length} Relics)
-##   5. Settings         (Monitor switcher + auto-width resize, Overlay visibility, Save/Backup, Quit)
+##   5. Settings         (Monitor switcher + auto-width resize, Click-Through Controls, Save/Backup, Quit)
 
 const GearPreviewScript = preload("res://scripts/GearPreviewCanvas.gd")
 const SwordThumbScript = preload("res://scripts/SwordThumbCanvas.gd")
 const ArmorThumbScript = preload("res://scripts/ArmorThumbCanvas.gd")
+const SkillWebScript = preload("res://scripts/SkillWebCanvas.gd")
 
 # Preview-matched Design Palette
 const COL_BG := Color("#0E1218")
@@ -332,7 +737,10 @@ var _armory_subtab: String = "armor" # "armor" | "swords"
 var _preview_armor: int = 0
 var _preview_sword: int = 0
 var _preview_anim: String = "attack"
-var _skill_wing_filter: String = "all"
+var _skill_web_pan: Vector2 = Vector2.ZERO
+var _skill_web_zoom: float = 0.66
+var _skill_web_cam_init: bool = false
+var _skill_selected_id: String = "awakening"
 var _relic_filter: String = "all"
 var _confirm_ascend: bool = false
 var _confirm_reset: bool = false
@@ -371,6 +779,18 @@ var _highest_lbl: Label = null
 var _speed_val_lbl: Label = null
 var _armory_preview_canvas = null
 var _armory_preview_subtitle: Label = null
+var _skill_web_canvas = null
+var _skill_title_lbl: Label = null
+var _skill_sub_lbl: Label = null
+var _skill_zoom_lbl: Label = null
+var _skill_sp_btns: Array = []
+var _skill_respec_btn: Button = null
+var _skill_insp_title: Label = null
+var _skill_insp_status: Label = null
+var _skill_insp_formula: Label = null
+var _skill_insp_summary: Label = null
+var _skill_insp_action_box: HBoxContainer = null
+var _skill_wing_btns: Dictionary = {}
 var _last_rendered_stage: int = -1
 
 func _ready() -> void:
@@ -381,6 +801,9 @@ func _on_engine_state_changed() -> void:
 \t\treturn
 \tif _active_tab == "hero":
 \t\t_update_live_hero_metrics()
+\telif _active_tab == "skills":
+\t\t_apply_biome_chrome()
+\t\t_refresh_skills_ui()
 \telif _active_tab == "settings":
 \t\treturn
 \telse:
@@ -410,6 +833,20 @@ func _process(delta: float) -> void:
 \t\tif GameEngine.stage != _last_rendered_stage:
 \t\t\t_last_rendered_stage = GameEngine.stage
 \t\t\t_apply_biome_chrome()
+
+func open_or_focus_main_window(initial_tab: String = "hero") -> void:
+\tif _win and is_instance_valid(_win):
+\t\tif initial_tab != "" and _active_tab != initial_tab:
+\t\t\t_switch_tab(initial_tab)
+\t\t_win.show()
+\t\t_win.grab_focus()
+\t\treturn
+\t_active_tab = initial_tab if initial_tab != "" else "hero"
+\t_preview_armor = GameEngine.armor_tier
+\t_preview_sword = GameEngine.sword_tier
+\t_confirm_ascend = false
+\t_confirm_reset = false
+\t_create_unified_window()
 
 func toggle_main_window(initial_tab: String = "hero") -> void:
 \tif _win and is_instance_valid(_win):
@@ -450,6 +887,9 @@ func reposition_on_active_screen(screen_idx: int) -> void:
 \t\t_rebuild_tab_body()
 
 func _close_window() -> void:
+\tvar parent_node := get_parent()
+\tif parent_node and parent_node.has_method("suppress_focus_open"):
+\t\tparent_node.suppress_focus_open(0.85)
 \tif _win and is_instance_valid(_win):
 \t\t_win.queue_free()
 \t_win = null
@@ -459,6 +899,18 @@ func _clear_live_refs() -> void:
 \t_tab_scroll = null
 \t_diorama_canvas = null
 \t_armory_preview_canvas = null
+\t_skill_web_canvas = null
+\t_skill_title_lbl = null
+\t_skill_sub_lbl = null
+\t_skill_zoom_lbl = null
+\t_skill_sp_btns.clear()
+\t_skill_respec_btn = null
+\t_skill_insp_title = null
+\t_skill_insp_status = null
+\t_skill_insp_formula = null
+\t_skill_insp_summary = null
+\t_skill_insp_action_box = null
+\t_skill_wing_btns.clear()
 \t_hp_bar = null
 \t_mp_bar = null
 \t_xp_bar = null
@@ -1473,149 +1925,297 @@ func _add_sword_card(grid: GridContainer, sword: Dictionary, forge_bonus: float)
 \t\tact_row.add_child(_make_label("Stg %d+ Chest" % int(sword["min_stage"]), 10, COL_TEXT_DIM))
 
 # ==============================================================================
-# TAB 3: CONSTELLATION SKILL WEB (Color-Coordinated Wings, SP Shop & Respec)
+# TAB 3: INTERACTIVE BRANCHING CONSTELLATION SKILL WEB (Pan, Zoom & Live Inspector)
 # ==============================================================================
 func _build_skills_tab(parent: VBoxContainer) -> void:
-\tvar unlocked_count := 0
-\tfor k in GameEngine.unlocked_skills.keys():
-\t\tif bool(GameEngine.unlocked_skills[k]):
-\t\t\tunlocked_count += 1
-
-\tvar top_card := _make_card(COL_PANEL, COL_BORDER, 12)
+\t# 1. Top Constellation Header & Astral Shard SP Shop
+\tvar top_card := _make_card(COL_PANEL, COL_BORDER, 10)
 \tparent.add_child(top_card)
 \tvar top_row := HBoxContainer.new()
-\ttop_row.add_theme_constant_override("separation", 10)
+\ttop_row.add_theme_constant_override("separation", 8)
 \ttop_card.add_child(top_row)
 
 \tvar title_v := VBoxContainer.new()
 \ttitle_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 \ttop_row.add_child(title_v)
-\ttitle_v.add_child(_make_label("Persistent Constellation Skill Web (%d / %d Unlocked)" % [unlocked_count, SkillTreeData.NODES.size()], 14, COL_TEXT, true))
-\ttitle_v.add_child(_make_label("Skill Points: %d  ·  Astral Shards: %s  ·  Persists across all Ascensions" % [GameEngine.skill_points, BigNumber.fmt(GameEngine.astral_shards)], 11, COL_GOLD_HI))
+\t_skill_title_lbl = _make_label("", 14, COL_TEXT, true)
+\ttitle_v.add_child(_skill_title_lbl)
+\t_skill_sub_lbl = _make_label("", 11, COL_GOLD_HI)
+\ttitle_v.add_child(_skill_sub_lbl)
 
-\tvar sp_cost := GameEngine.get_next_skill_point_cost()
-\tvar buy_sp := Button.new()
-\tbuy_sp.text = "Buy +1 SP (%s Shards)" % BigNumber.fmt(sp_cost)
-\tbuy_sp.disabled = not BigNumber.gte(GameEngine.astral_shards, sp_cost)
-\t_style_button(buy_sp, COL_GOLD, COL_GOLD, COL_BG, 11, 5)
-\tbuy_sp.pressed.connect(func():
-\t\tGameEngine.buy_skill_point()
-\t\t_apply_biome_chrome()
-\t\t_rebuild_tab_body()
-\t)
-\ttop_row.add_child(buy_sp)
+\t_skill_sp_btns.clear()
+\tfor qty in [1, 5, 10]:
+\t\tvar q: int = qty
+\t\tvar b := Button.new()
+\t\t_style_button(b, COL_GOLD, COL_GOLD, COL_BG, 10, 5)
+\t\tb.pressed.connect(func():
+\t\t\tGameEngine.buy_skill_points(q)
+\t\t\t_apply_biome_chrome()
+\t\t\t_refresh_skills_ui()
+\t\t)
+\t\ttop_row.add_child(b)
+\t\t_skill_sp_btns.append([q, b])
 
-\tvar respec_btn := Button.new()
-\trespec_btn.text = "Full Respec (0 Penalty)"
-\trespec_btn.disabled = (unlocked_count == 0)
-\t_style_button(respec_btn, COL_CARD, Color(COL_ROSE.r, COL_ROSE.g, COL_ROSE.b, 0.5), COL_ROSE_TXT, 11, 5)
-\trespec_btn.pressed.connect(func():
+\t_skill_respec_btn = Button.new()
+\t_skill_respec_btn.text = "Full Respec"
+\t_style_button(_skill_respec_btn, COL_CARD, Color(COL_ROSE.r, COL_ROSE.g, COL_ROSE.b, 0.5), COL_ROSE_TXT, 10, 5)
+\t_skill_respec_btn.pressed.connect(func():
 \t\tGameEngine.respec_skills()
 \t\t_apply_biome_chrome()
-\t\t_rebuild_tab_body()
+\t\t_refresh_skills_ui()
 \t)
-\ttop_row.add_child(respec_btn)
+\ttop_row.add_child(_skill_respec_btn)
 
-\t# Wing Filter Tabs
-\tvar wing_row := HBoxContainer.new()
-\twing_row.add_theme_constant_override("separation", 6)
-\tparent.add_child(wing_row)
+\t# 2. Camera Wing Jumpers & Zoom Controls Bar
+\tvar nav_row := HBoxContainer.new()
+\tnav_row.add_theme_constant_override("separation", 6)
+\tparent.add_child(nav_row)
 
-\tvar wings := [
-\t\t["all", "All Wings", COL_GOLD_HI],
-\t\t["root", "Origin", COL_GOLD],
-\t\t["juggernaut", "Bastion", Color("#60A5FA")],
-\t\t["berserker", "Berserker", Color("#F43F5E")],
-\t\t["fortune", "Fortune", Color("#D99B26")],
-\t\t["arcanist", "Arcanist", Color("#38BDF8")],
-\t\t["hybrid", "Cross-Wing Pacts", Color("#C084FC")]
+\t_skill_wing_btns.clear()
+\tvar jump_specs := [
+\t\t["origin", "Origin", 0.0, 0.0, 0.72, COL_GOLD],
+\t\t["juggernaut", "Bastion", -5.75, 7.0, 0.56, Color("#60A5FA")],
+\t\t["berserker", "Berserker", -1.9, 7.0, 0.56, Color("#F43F5E")],
+\t\t["fortune", "Fortune", 1.9, 7.0, 0.56, Color("#D99B26")],
+\t\t["arcanist", "Arcanist", 5.75, 7.0, 0.56, Color("#38BDF8")],
+\t\t["ultimates", "Row 19 Ultimates", 0.0, 19.0, 0.44, COL_GOLD_HI],
+\t\t["apex", "Apex Finale", 0.0, 21.0, 0.68, Color("#C084FC")]
 \t]
-\tfor wf in wings:
-\t\tvar wid: String = wf[0]
-\t\tvar wlbl: String = wf[1]
-\t\tvar wcol: Color = wf[2]
-\t\tvar wb := Button.new(); wb.text = wlbl
-\t\tvar act := (_skill_wing_filter == wid)
-\t\t_style_button(wb, COL_CARD_ACTIVE if act else COL_CARD, wcol if act else COL_BORDER, wcol if act else COL_TEXT_MUTED, 11, 5)
-\t\twb.pressed.connect(func(): _skill_wing_filter = wid; _rebuild_tab_body())
-\t\twing_row.add_child(wb)
+\tfor js in jump_specs:
+\t\tvar jid: String = js[0]
+\t\tvar jlbl: String = js[1]
+\t\tvar jcol: float = float(js[2])
+\t\tvar jrow: float = float(js[3])
+\t\tvar jzoom: float = float(js[4])
+\t\tvar jacc: Color = js[5]
+\t\tvar jb := Button.new()
+\t\tjb.text = jlbl
+\t\t_style_button(jb, COL_CARD, Color(jacc.r, jacc.g, jacc.b, 0.42), jacc, 10, 4)
+\t\tjb.pressed.connect(func():
+\t\t\tif _skill_web_canvas and is_instance_valid(_skill_web_canvas):
+\t\t\t\t_skill_web_canvas.focus_world_point(_skill_web_canvas.node_world_pos(jcol, jrow), jzoom)
+\t\t)
+\t\tnav_row.add_child(jb)
+\t\t_skill_wing_btns[jid] = [jlbl, jb]
 
-\t# Scrollable Constellation Nodes Grid
-\tvar list_panel := _make_card(COL_PANEL, COL_BORDER, 10)
-\tlist_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-\tlist_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-\tparent.add_child(list_panel)
+\tvar nav_spc := Control.new()
+\tnav_spc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+\tnav_row.add_child(nav_spc)
 
-\tvar scroll := ScrollContainer.new()
-\tscroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-\tscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-\tscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-\tlist_panel.add_child(scroll)
-\t_tab_scroll = scroll
+\tvar z_out := Button.new(); z_out.text = "-"
+\t_style_button(z_out, COL_CARD_ACTIVE, COL_BORDER, COL_TEXT, 11, 4)
+\tz_out.pressed.connect(func():
+\t\tif _skill_web_canvas and is_instance_valid(_skill_web_canvas):
+\t\t\t_skill_web_canvas.zoom_by(0.84)
+\t)
+\tnav_row.add_child(z_out)
 
-\tvar grid := GridContainer.new()
-\tgrid.columns = 3
-\tgrid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-\tgrid.add_theme_constant_override("h_separation", 8)
-\tgrid.add_theme_constant_override("v_separation", 8)
-\tscroll.add_child(grid)
+\t_skill_zoom_lbl = _make_label("66%", 11, COL_TEXT_SUB, true)
+\t_skill_zoom_lbl.custom_minimum_size = Vector2(40, 0)
+\t_skill_zoom_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+\tnav_row.add_child(_skill_zoom_lbl)
 
-\tvar nodes_list: Array = []
-\tfor nid in SkillTreeData.NODES.keys():
-\t\tvar nd: Dictionary = SkillTreeData.NODES[nid]
-\t\tif _skill_wing_filter == "all" or str(nd["branch"]) == _skill_wing_filter:
-\t\t\tnodes_list.append(nd)
-\tnodes_list.sort_custom(func(a, b):
-\t\tif int(a["row"]) != int(b["row"]):
-\t\t\treturn int(a["row"]) < int(b["row"])
-\t\treturn float(a["col"]) < float(b["col"])
+\tvar z_in := Button.new(); z_in.text = "+"
+\t_style_button(z_in, COL_CARD_ACTIVE, COL_BORDER, COL_TEXT, 11, 4)
+\tz_in.pressed.connect(func():
+\t\tif _skill_web_canvas and is_instance_valid(_skill_web_canvas):
+\t\t\t_skill_web_canvas.zoom_by(1.18)
+\t)
+\tnav_row.add_child(z_in)
+
+\tvar fit_b := Button.new(); fit_b.text = "Fit All"
+\t_style_button(fit_b, COL_CARD_ACTIVE, COL_GOLD, COL_GOLD_HI, 10, 4)
+\tfit_b.pressed.connect(func():
+\t\tif _skill_web_canvas and is_instance_valid(_skill_web_canvas):
+\t\t\t_skill_web_canvas.fit_overview()
+\t)
+\tnav_row.add_child(fit_b)
+
+\t# 3. Live Node Inspector Strip (Updates on Hover/Click Without Rebuilding)
+\tvar insp_card := _make_card(COL_CARD, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.32), 9)
+\tparent.add_child(insp_card)
+\tvar insp_row := HBoxContainer.new()
+\tinsp_row.add_theme_constant_override("separation", 12)
+\tinsp_card.add_child(insp_row)
+
+\tvar insp_left := VBoxContainer.new()
+\tinsp_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+\tinsp_left.add_theme_constant_override("separation", 2)
+\tinsp_row.add_child(insp_left)
+
+\tvar insp_top := HBoxContainer.new()
+\tinsp_top.add_theme_constant_override("separation", 10)
+\tinsp_left.add_child(insp_top)
+\t_skill_insp_title = _make_label("Knight Awakening", 12, COL_TEXT, true)
+\tinsp_top.add_child(_skill_insp_title)
+\t_skill_insp_status = _make_label("", 10, COL_GOLD_HI, true)
+\tinsp_top.add_child(_skill_insp_status)
+
+\t_skill_insp_formula = _make_label("", 11, COL_EMERALD_TXT)
+\tinsp_left.add_child(_skill_insp_formula)
+\t_skill_insp_summary = _make_label("", 10, COL_TEXT_MUTED)
+\t_skill_insp_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+\tinsp_left.add_child(_skill_insp_summary)
+
+\t_skill_insp_action_box = HBoxContainer.new()
+\t_skill_insp_action_box.add_theme_constant_override("separation", 6)
+\tinsp_row.add_child(_skill_insp_action_box)
+
+\t# 4. Interactive Branching Constellation Web Viewport
+\tvar web_frame := _make_card(Color("#0A0E15"), COL_BORDER, 2)
+\tweb_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+\tweb_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+\tparent.add_child(web_frame)
+
+\t_skill_web_canvas = SkillWebScript.new()
+\t_skill_web_canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+\t_skill_web_canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+\t_skill_web_canvas.selected_id = _skill_selected_id
+\tweb_frame.add_child(_skill_web_canvas)
+
+\t_skill_web_canvas.node_hovered.connect(func(nid: String):
+\t\tif nid != "":
+\t\t\t_update_skill_inspector(nid)
+\t)
+\t_skill_web_canvas.node_clicked.connect(func(nid: String):
+\t\t_skill_selected_id = nid
+\t\tGameEngine.unlock_skill(nid)
+\t\t_apply_biome_chrome()
+\t\t_refresh_skills_ui()
+\t\t_update_skill_inspector(nid)
+\t)
+\t_skill_web_canvas.camera_changed.connect(func(p: Vector2, z: float):
+\t\t_skill_web_pan = p
+\t\t_skill_web_zoom = z
+\t\t_skill_web_cam_init = true
+\t\tif _skill_zoom_lbl and is_instance_valid(_skill_zoom_lbl):
+\t\t\t_skill_zoom_lbl.text = "%d%%" % int(round(z * 100.0))
 \t)
 
-\tfor nd in nodes_list:
-\t\tvar nid: String = str(nd["id"])
-\t\tvar branch: String = str(nd["branch"])
-\t\tvar accent: Color = COL_GOLD
-\t\tif SkillTreeData.BRANCHES.has(branch):
-\t\t\taccent = SkillTreeData.BRANCHES[branch]["accent"]
-\t\tvar is_unlocked: bool = bool(GameEngine.unlocked_skills.get(nid, false))
-\t\tvar can_buy: bool = SkillTreeData.can_unlock(nid, GameEngine.unlocked_skills, GameEngine.skill_points)
+\tif _skill_web_cam_init:
+\t\t_skill_web_canvas.set_camera(_skill_web_pan, _skill_web_zoom)
+\telse:
+\t\tcall_deferred("_init_skill_web_camera")
 
-\t\tvar bg := Color(accent.r * 0.22, accent.g * 0.22, accent.b * 0.22, 0.95) if is_unlocked else (COL_CARD_ACTIVE if can_buy else COL_CARD)
-\t\tvar bd := accent if (is_unlocked or can_buy) else COL_BORDER
-\t\tvar ncard := _make_card(bg, bd, 9)
-\t\tncard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-\t\tgrid.add_child(ncard)
+\t_refresh_skills_ui()
+\t_update_skill_inspector(_skill_selected_id)
 
-\t\tvar nv := VBoxContainer.new(); nv.add_theme_constant_override("separation", 4); ncard.add_child(nv)
-\t\tvar ntop := HBoxContainer.new(); nv.add_child(ntop)
-\t\tvar nname := _make_label(str(nd["name"]), 11, accent if is_unlocked else COL_TEXT, true)
-\t\tnname.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-\t\tntop.add_child(nname)
-\t\tntop.add_child(_make_label("R%d" % int(nd["row"]), 10, COL_TEXT_DIM))
+func _init_skill_web_camera() -> void:
+\tif _skill_web_canvas and is_instance_valid(_skill_web_canvas):
+\t\t_skill_web_canvas.focus_world_point(_skill_web_canvas.node_world_pos(0.0, 2.2), 0.64)
 
-\t\tvar sum_lbl := _make_label(str(nd["formula"]), 10, COL_EMERALD_TXT if is_unlocked else COL_TEXT_SUB)
-\t\tsum_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-\t\tnv.add_child(sum_lbl)
+func _refresh_skills_ui() -> void:
+\tvar base_un := SkillTreeData.get_unlocked_base_count(GameEngine.unlocked_skills)
+\tvar apex_lv := GameEngine.get_total_apex_level()
+\tvar wing_counts: Dictionary = SkillTreeData.get_wing_counts(GameEngine.unlocked_skills)
 
-\t\tvar nrow := HBoxContainer.new(); nv.add_child(nrow)
-\t\tvar status_txt := "Unlocked" if is_unlocked else ("Available (1 SP)" if can_buy else "Requires Parent")
-\t\tvar st_lbl := _make_label(status_txt, 10, COL_EMERALD_TXT if is_unlocked else (COL_GOLD_HI if can_buy else COL_TEXT_DIM))
-\t\tst_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-\t\tnrow.add_child(st_lbl)
+\tif _skill_title_lbl and is_instance_valid(_skill_title_lbl):
+\t\tvar apex_tag := ("  ·  Apex Lv.%d" % apex_lv) if apex_lv > 0 else ""
+\t\t_skill_title_lbl.text = "Constellation Skill Web  (%d / %d Unlocked%s)" % [base_un, SkillTreeData.BASE_SKILL_COUNT, apex_tag]
+\tif _skill_sub_lbl and is_instance_valid(_skill_sub_lbl):
+\t\t_skill_sub_lbl.text = "Skill Points: %d  ·  Astral Shards: %s  ·  Persists across all Ascensions" % [GameEngine.skill_points, BigNumber.fmt(GameEngine.astral_shards)]
 
-\t\tif not is_unlocked and can_buy:
-\t\t\tvar ub := Button.new(); ub.text = "Unlock"
+\tfor entry in _skill_sp_btns:
+\t\tvar q: int = entry[0]
+\t\tvar b: Button = entry[1]
+\t\tif b and is_instance_valid(b):
+\t\t\tvar cost := GameEngine.get_skill_point_bulk_cost(q)
+\t\t\tb.text = "+%d SP (%s)" % [q, BigNumber.fmt(cost)]
+\t\t\tb.disabled = not BigNumber.gte(GameEngine.astral_shards, cost)
+
+\tif _skill_respec_btn and is_instance_valid(_skill_respec_btn):
+\t\t_skill_respec_btn.disabled = (base_un + maxi(0, GameEngine.apex_skill_sp_levels) == 0)
+
+\tfor wk in ["juggernaut", "berserker", "fortune", "arcanist"]:
+\t\tif _skill_wing_btns.has(wk):
+\t\t\tvar info: Array = _skill_wing_btns[wk]
+\t\t\tvar wb: Button = info[1]
+\t\t\tif wb and is_instance_valid(wb):
+\t\t\t\twb.text = "%s (%d/12)" % [str(info[0]), int(wing_counts.get(wk, 0))]
+
+\tif _skill_zoom_lbl and is_instance_valid(_skill_zoom_lbl) and _skill_web_canvas and is_instance_valid(_skill_web_canvas):
+\t\t_skill_zoom_lbl.text = "%d%%" % int(round(_skill_web_canvas.zoom * 100.0))
+
+\tif _skill_web_canvas and is_instance_valid(_skill_web_canvas):
+\t\t_skill_web_canvas.queue_redraw()
+\t_update_skill_inspector(_skill_selected_id)
+
+func _update_skill_inspector(node_id: String) -> void:
+\tif not (_skill_insp_title and is_instance_valid(_skill_insp_title)):
+\t\treturn
+\tif not SkillTreeData.NODES.has(node_id):
+\t\treturn
+\tvar nd: Dictionary = SkillTreeData.NODES[node_id]
+\tvar branch := str(nd["branch"])
+\tvar accent: Color = SkillTreeData.BRANCHES[branch]["accent"] if SkillTreeData.BRANCHES.has(branch) else COL_GOLD
+\tvar bname: String = SkillTreeData.BRANCHES[branch]["name"] if SkillTreeData.BRANCHES.has(branch) else "Constellation"
+\tvar apex_lv := GameEngine.get_total_apex_level()
+\tvar apex_cost := GameEngine.get_apex_shard_bulk_cost(1)
+\tvar can_aff_apex := BigNumber.gte(GameEngine.astral_shards, apex_cost)
+\tvar st: Dictionary = SkillTreeData.get_lock_status(node_id, GameEngine.unlocked_skills, GameEngine.skill_points, apex_lv, can_aff_apex)
+\tvar is_un := bool(st["unlocked"])
+\tvar can_buy := bool(st["can_unlock"])
+\tvar is_apex := bool(nd.get("is_apex", false))
+
+\t_skill_insp_title.text = "%s  ·  %s (Row %d)" % [str(nd["name"]), bname, int(nd["row"])]
+\t_skill_insp_title.add_theme_color_override("font_color", accent)
+
+\tvar status_txt := ""
+\tvar status_col := COL_TEXT_DIM
+\tif is_apex:
+\t\tif bool(st["all_prev_met"]):
+\t\t\tstatus_txt = "INFINITE LV.%d  (%d Shard + %d SP)" % [apex_lv, GameEngine.apex_skill_shard_levels, GameEngine.apex_skill_sp_levels]
+\t\t\tstatus_col = Color("#E9D5FF")
+\t\telse:
+\t\t\tstatus_txt = "LOCKED (%d/%d Base Skills)" % [int(st["base_unlocked"]), SkillTreeData.BASE_SKILL_COUNT]
+\t\t\tstatus_col = COL_ROSE_TXT
+\telif is_un:
+\t\tstatus_txt = "UNLOCKED"
+\t\tstatus_col = COL_EMERALD_TXT
+\telif can_buy:
+\t\tstatus_txt = "AVAILABLE (1 SP — Click Node)"
+\t\tstatus_col = COL_GOLD_HI
+\telse:
+\t\tvar reasons := PackedStringArray()
+\t\tif not bool(st["has_parent"]):
+\t\t\treasons.append("Parent Needed")
+\t\tfor wc in st["wing_checks"]:
+\t\t\tif not bool(wc["met"]):
+\t\t\t\treasons.append("%s %d/%d" % [str(wc["wing"]).capitalize(), int(wc["current"]), int(wc["required"])])
+\t\tif not bool(st["has_points"]):
+\t\t\treasons.append("0 SP")
+\t\tstatus_txt = "LOCKED (" + ", ".join(reasons) + ")" if not reasons.is_empty() else "LOCKED"
+\t\tstatus_col = COL_ROSE_TXT
+
+\t_skill_insp_status.text = status_txt
+\t_skill_insp_status.add_theme_color_override("font_color", status_col)
+\t_skill_insp_formula.text = str(nd["formula"])
+\t_skill_insp_summary.text = str(nd["summary"])
+
+\tif _skill_insp_action_box and is_instance_valid(_skill_insp_action_box):
+\t\tfor c in _skill_insp_action_box.get_children():
+\t\t\tc.queue_free()
+\t\tif is_apex and bool(st["all_prev_met"]):
+\t\t\tvar b_sp := Button.new(); b_sp.text = "+1 SP"
+\t\t\tb_sp.disabled = GameEngine.skill_points <= 0
+\t\t\t_style_button(b_sp, Color("#7E22CE"), Color("#C084FC"), COL_TEXT, 10, 4)
+\t\t\tb_sp.pressed.connect(func(): GameEngine.upgrade_apex_with_sp(1); _refresh_skills_ui())
+\t\t\t_skill_insp_action_box.add_child(b_sp)
+\t\t\tvar b_sh := Button.new(); b_sh.text = "+1 (%s)" % BigNumber.fmt(apex_cost)
+\t\t\tb_sh.disabled = not can_aff_apex
+\t\t\t_style_button(b_sh, COL_GOLD, COL_GOLD, COL_BG, 10, 4)
+\t\t\tb_sh.pressed.connect(func(): GameEngine.upgrade_apex_with_shards(1); _refresh_skills_ui())
+\t\t\t_skill_insp_action_box.add_child(b_sh)
+\t\telif not is_un and can_buy:
+\t\t\tvar ub := Button.new(); ub.text = "Unlock (1 SP)"
 \t\t\t_style_button(ub, accent, accent, COL_BG, 10, 4)
+\t\t\tvar target_nid := node_id
 \t\t\tub.pressed.connect(func():
-\t\t\t\tif SkillTreeData.can_unlock(nid, GameEngine.unlocked_skills, GameEngine.skill_points):
-\t\t\t\t\tGameEngine.unlocked_skills[nid] = true
-\t\t\t\t\tGameEngine.skill_points -= 1
-\t\t\t\t\tGameEngine.recalculate_stats()
-\t\t\t\t\tSaveSystem.save_game()
-\t\t\t\t\t_apply_biome_chrome()
-\t\t\t\t\t_rebuild_tab_body()
+\t\t\t\tGameEngine.unlock_skill(target_nid)
+\t\t\t\t_apply_biome_chrome()
+\t\t\t\t_refresh_skills_ui()
 \t\t\t)
-\t\t\tnrow.add_child(ub)
+\t\t\t_skill_insp_action_box.add_child(ub)
 
 # ==============================================================================
 # TAB 4: ASCENSION & RELICS (Power-Scaled Start + All ${ASCENSION_RELICS.length} Relics)
@@ -1833,16 +2433,17 @@ func _build_settings_tab(parent: VBoxContainer) -> void:
 \tvar pv := VBoxContainer.new(); pv.add_theme_constant_override("separation", 10); pref_card.add_child(pv)
 \tpv.add_child(_make_label("Overlay Visibility & Gameplay Options", 14, COL_TEXT, true))
 
-\t# Overlay Visibility Mode (Full Visibility prevents Windows SetWindowRgn foliage/enemy clipping!)
+\t# Non-Clickable OS Click-Through Overlay & Taskbar Trigger
 \t_add_setting_row(
 \t\tpv,
-\t\t"Overlay Rendering Mode",
-\t\t"Full Visibility keeps 100% of trees, bushes, enemies, chests, and mana waves visible across the entire screen without Windows polygon clipping.",
-\t\t"Skyline Click-Through" if GameEngine.clickthrough_sky else "Full Visibility (Recommended)",
-\t\tnot GameEngine.clickthrough_sky,
+\t\t"Full-Visibility Click-Through Overlay",
+\t\t"The taskbar game strip is 100% click-through (non-clickable, zero sprite clipping). Left-click the running Taskbar Knight taskbar icon or tray icon to open the Command Hub.",
+\t\t"Re-Apply Click-Through",
+\t\ttrue,
 \t\tfunc():
-\t\t\tGameEngine.set_clickthrough_sky(not GameEngine.clickthrough_sky)
-\t\t\t_rebuild_tab_body()
+\t\t\tvar parent_node := get_parent()
+\t\t\tif parent_node and parent_node.has_method("reapply_clickthrough"):
+\t\t\t\tparent_node.reapply_clickthrough()
 \t)
 
 \t_add_setting_row(
