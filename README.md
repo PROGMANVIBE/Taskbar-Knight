@@ -26,30 +26,6 @@ This repository includes both the playable React/TypeScript web simulation and a
 
 ---
 
-## Views & Hotkeys
-
-The web interface is organized into four main tabs, each accessible via keyboard shortcuts:
-
-| Key | Action |
-| --- | --- |
-| `1` | **Overlay** — Live combat strip, stage summary, and speed/passthrough controls |
-| `2` | **Skill Tree** — 168-node Constellation Skill Web |
-| `3` | **Armory & Forge** — Swords, armor plates, forging, relics, and saves |
-| `4` | **Godot Export** — Inspect and download the Godot 4.3+ project source files |
-| `M` | Toggle sound effects mute |
-
----
-
-## Godot 4.3+ Windows Overlay Export
-
-Use the **Download ZIP** button in the top bar (or open the **Godot Export** tab) to export a complete, zero-external-asset Godot 4.3+ project.
-
-- Inspect every generated `.gd`, `.tscn`, and configuration file directly in the app.
-- Open the extracted project in **Godot 4.3+** to run or customize the transparent click-through Windows taskbar overlay locally.
-- Includes CI export configuration compatible with `barichello/godot-ci:4.3` for automated standalone `TaskbarKnight.exe` builds.
-
----
-
 ## Project Structure
 
 ```text
