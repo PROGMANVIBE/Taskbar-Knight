@@ -1,0 +1,94 @@
+name: Build and Attach Release Executable
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate-godot-project:
+    name: Generate Godot 4.3 Project Source
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Export Godot 4.3 Project Files
+        run: npx tsx scripts/export-godot-project.ts godot-build
+
+      - name: Upload Generated Godot Project
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-project-source
+          path: godot-build
+          retention-days: 1
+
+  build-windows-exe:
+    name: Build Standalone Windows Executable
+    needs: generate-godot-project
+    runs-on: ubuntu-24.04
+    container:
+      image: barichello/godot-ci:4.3
+
+    steps:
+      - name: Download Generated Godot Project
+        uses: actions/download-artifact@v4
+        with:
+          name: godot-project-source
+          path: godot-build
+
+      - name: Setup Godot 4.3 Export Templates
+        run: |
+          mkdir -v -p ~/.local/share/godot/export_templates/
+          mv /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/
+
+      - name: Export Standalone Windows Executable (Embedded PCK)
+        run: |
+          mkdir -v -p "${GITHUB_WORKSPACE}/build/windows"
+          godot --headless --verbose --path "${GITHUB_WORKSPACE}/godot-build" --export-release "Windows Desktop" "${GITHUB_WORKSPACE}/build/windows/TaskbarKnight.exe"
+          ls -lh "${GITHUB_WORKSPACE}/build/windows/TaskbarKnight.exe"
+
+      - name: Upload Windows Executable Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TaskbarKnight-Windows-x64
+          path: build/windows/TaskbarKnight.exe
+          retention-days: 30
+
+  attach-to-release:
+    name: Attach Executable to GitHub Release
+    needs: build-windows-exe
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Windows Executable Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: TaskbarKnight-Windows-x64
+          path: release-assets
+
+      - name: Stage Executable for Release Upload
+        run: |
+          find release-assets -type f -name 'TaskbarKnight.exe' -exec cp {} ./TaskbarKnight.exe \;
+          ls -lh ./TaskbarKnight.exe
+
+      - name: Attach TaskbarKnight.exe to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          files: TaskbarKnight.exe

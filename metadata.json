@@ -1,0 +1,8 @@
+{
+  "name": "Taskbar Knight",
+  "description": "A 100px-tall transparent Windows desktop idle RPG overlay and Godot 4.3+ project builder with 20 biomes, 82 enemies, 30 swords, 10 armor plates, +50 forging, a 168-node skill web, Power-Scaled Ascension, and automated Windows .exe CI export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
