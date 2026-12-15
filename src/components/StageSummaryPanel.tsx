@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowUpCircle,
   Check,
   Copy,
+  Crown,
   Flame,
   Infinity as InfinityIcon,
   Lock,
@@ -19,6 +19,7 @@ import {
   BIOMES,
   getBiomeForStage,
   getCritTierVisual,
+  getPendingAscensionSkillPoints,
   getRelicBulkCostBn,
   getRelicCostBn,
   GIGANTIC_BOSSES,
@@ -97,6 +98,7 @@ export const StageSummaryPanel: React.FC<StageSummaryPanelProps> = ({
   const hpPct = Math.floor(bnRatio(sim.heroHp, d.maxHp) * 100);
   const manaPct = Math.floor((sim.heroMana / Math.max(1, d.maxMana)) * 100);
   const pendingShards = getPendingAstralShards(snap.highestStage, d.shardMultiplierBn);
+  const pendingSp = getPendingAscensionSkillPoints(snap.highestStage, snap.bestAscendedStage);
   const estClearSeconds = Math.round((sim.stageWidth / Math.max(0.5, d.walkSpeedPxPerSec)) * 1.18);
 
   const equippedArmor = ARMOR_TIERS[snap.armorTier] ?? ARMOR_TIERS[0];
@@ -393,12 +395,12 @@ export const StageSummaryPanel: React.FC<StageSummaryPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* Internal Mana Gauge & Special Attack Modifier */}
+                  {/* Internal Mana Gauge & Single-Target Arcane Smite */}
                   <div>
                     <div className="flex justify-between text-[11px] font-mono tabular-nums mb-1">
                       <span className="text-sky-300 font-medium inline-flex items-center gap-1">
                         <Zap className="w-3 h-3" />
-                        Mana Wave ({d.specialWaveMultiplier.toFixed(1)}x · {Math.round(d.waveRetentionRatio * 100)}%/pierce)
+                        Arcane Smite ({d.specialSmiteMultiplier.toFixed(1)}x Single Target)
                       </span>
                       <span className="text-[#E2E8F0]">
                         {Math.floor(sim.heroMana)} / {d.maxMana} ({d.manaRegenPerSec.toFixed(1)}/s)
@@ -522,7 +524,7 @@ export const StageSummaryPanel: React.FC<StageSummaryPanelProps> = ({
                       label: 'Mana (MNA)',
                       val: snap.mna,
                       accent: '#38BDF8',
-                      desc: `Wave DMG: ${bnFormat(d.specialWaveDamage, 1)} (${d.manaRegenPerSec.toFixed(1)} MP/s)`,
+                      desc: `Smite DMG: ${bnFormat(d.specialSmiteDamage, 1)} (${d.manaRegenPerSec.toFixed(1)} MP/s)`,
                     },
                   ].map((row) => (
                     <div
@@ -764,86 +766,176 @@ export const StageSummaryPanel: React.FC<StageSummaryPanelProps> = ({
 
         {subTab === 'ascension' && (
           <div className="space-y-5">
-            {/* Ascension Banner */}
-            <div className="p-4 bg-[#0E131B]/90 border border-white/[0.09] rounded-md flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#F0B849]" />
-                  <h3 className="font-[var(--font-display)] text-base font-semibold text-[#F1F5F9]">
-                    Astral Ascension · {ASCENSION_RELICS.length} Relics (Capped Front · Infinite Bottom)
-                  </h3>
-                </div>
-                <p className="text-xs text-[#94A3B8] mt-1 max-w-2xl">
-                  Ascend at Stage 5+ to harvest{' '}
-                  <span className="text-[#F0B849] font-medium">Astral Shards</span>{' '}
-                  for Relics and permanent{' '}
-                  <span className="text-emerald-400 font-medium">Constellation Skill Points</span>.
-                  Power-Scaled Ascension automatically deploys your knight near your true combat
-                  frontier instead of forcing you to slog from Stage 1.
-                </p>
-                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-mono text-[#CBD5E1] tabular-nums">
-                  <span>Shards: {bnFormat(snap.astralShards, 0)}</span>
-                  <span className="text-white/20">·</span>
-                  <span>Pending: +{bnFormat(pendingShards, 0)}</span>
-                  <span className="text-white/20">·</span>
-                  <span className="text-emerald-300">
-                    Next Start: Stage {predictedStartStage.startStage} ({predictedBiome.name})
-                  </span>
-                  <span className="text-white/20">·</span>
-                  <span>Ascensions: {snap.ascensions}</span>
-                </div>
-              </div>
+            {/* Ceremonial Astral Ascension Altar */}
+            <div className="relative overflow-hidden p-5 sm:p-6 bg-gradient-to-b from-[#17141F] via-[#111521] to-[#0C1018] border border-[#D99B26]/35 rounded-lg space-y-5">
+              {/* Subtle celestial crown glow backdrop */}
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-[radial-gradient(ellipse_at_50%_0%,rgba(240,184,73,0.16),transparent_70%)]" />
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="relative flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#FDE047]" />
+                    <h3 className="font-[var(--font-display)] text-lg font-bold tracking-wide text-[#F8FAFC]">
+                      Astral Ascension · {ASCENSION_RELICS.length} Relics
+                    </h3>
+                  </div>
+                  <p className="text-xs text-[#94A3B8] max-w-2xl leading-relaxed">
+                    Ascend at Stage 5+ to harvest{' '}
+                    <span className="text-[#F0B849] font-medium">Astral Shards</span> for permanent
+                    Relics. Pushing beyond your previous best ascended stage awards permanent{' '}
+                    <span className="text-emerald-400 font-medium">Constellation Skill Points</span>{' '}
+                    (+1 SP per new stage record).
+                  </p>
+                  <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-[#CBD5E1] tabular-nums">
+                    <span className="text-[#F0B849] font-semibold">
+                      Vault: {bnFormat(snap.astralShards, 0)} Shards
+                    </span>
+                    <span className="text-white/20">·</span>
+                    <span>
+                      Best Ascended:{' '}
+                      <strong className="text-sky-300">
+                        {snap.bestAscendedStage > 0 ? `Stage ${snap.bestAscendedStage}` : 'None'}
+                      </strong>
+                    </span>
+                    <span className="text-white/20">·</span>
+                    <span className="text-emerald-300">
+                      Next Start: Stage {predictedStartStage.startStage} ({predictedBiome.name})
+                    </span>
+                    <span className="text-white/20">·</span>
+                    <span>Ascensions: {snap.ascensions}</span>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   onClick={onToggleSafeStart}
                   title="Toggle between Power-Scaled Starting Stage and classic Stage 1 reset on Ascension"
-                  className={`px-3 py-2 text-xs font-mono rounded-md border transition-colors whitespace-nowrap ${
+                  className={`px-3 py-1.5 text-xs font-mono rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                     snap.safeStartEnabled
-                      ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                      ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20'
                       : 'border-white/[0.12] bg-[#0B0F16] text-[#94A3B8] hover:text-white'
                   }`}
                 >
                   {snap.safeStartEnabled
-                    ? `Power-Scaled (Stg ${predictedStartStage.startStage})`
-                    : 'Reset to Stage 1'}
+                    ? `Power-Scaled Start (Stg ${predictedStartStage.startStage})`
+                    : 'Classic Stage 1 Start'}
                 </button>
+              </div>
+
+              {/* Monumental Centerpiece Ascend Button */}
+              <div className="relative pt-1">
                 {!confirmAscend ? (
                   <button
                     type="button"
                     disabled={!canAscend}
                     onClick={() => setConfirmAscend(true)}
-                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md bg-[#D99B26] text-[#0E1218] hover:bg-[#F0B849] disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                    className={`group relative w-full min-h-[92px] px-7 py-5 rounded-lg border-2 transition-all duration-200 flex flex-col items-center justify-center text-center overflow-hidden ${
+                      canAscend
+                        ? 'cursor-pointer border-[#FEF08A]/85 bg-gradient-to-r from-[#8F5A0A] via-[#E2A528] to-[#8F5A0A] text-[#0B0E14] shadow-[0_0_34px_rgba(240,184,73,0.34),inset_0_1px_0_rgba(255,255,255,0.45)] hover:shadow-[0_0_52px_rgba(253,224,71,0.56),inset_0_1px_0_rgba(255,255,255,0.65)] hover:brightness-105 active:scale-[0.995]'
+                        : 'cursor-not-allowed border-[#D99B26]/25 bg-gradient-to-b from-[#171C28] to-[#10141E] text-[#94A3B8]'
+                    }`}
                   >
-                    <ArrowUpCircle className="w-4 h-4" />
-                    <span>
-                      {pendingShards.m <= 0
-                        ? 'Reach Stage 5 to Ascend'
-                        : !canAscend
-                          ? 'Clear 1 Stage to Ascend'
-                          : `Ascend (+${bnFormat(pendingShards, 0)} Shards)`}
-                    </span>
+                    {canAscend && (
+                      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,rgba(254,249,195,0.45),transparent_65%)] opacity-85 group-hover:opacity-100 transition-opacity" />
+                    )}
+                    <div className="relative flex items-center justify-center gap-3">
+                      <Crown
+                        className={`w-6 h-6 shrink-0 ${
+                          canAscend ? 'text-[#0B0E14] drop-shadow-[0_1px_1px_rgba(255,255,255,0.45)]' : 'text-[#D99B26]/45'
+                        }`}
+                      />
+                      <span
+                        className={`font-[var(--font-display)] text-xl sm:text-2xl font-extrabold uppercase tracking-[0.14em] ${
+                          canAscend ? 'text-[#090C11]' : 'text-[#CBD5E1]/75'
+                        }`}
+                      >
+                        {canAscend
+                          ? 'Ascend the Realm'
+                          : pendingShards.m <= 0
+                            ? 'Reach Stage 5 to Ascend'
+                            : 'Clear 1 Stage to Ascend'}
+                      </span>
+                      <Crown
+                        className={`w-6 h-6 shrink-0 ${
+                          canAscend ? 'text-[#0B0E14] drop-shadow-[0_1px_1px_rgba(255,255,255,0.45)]' : 'text-[#D99B26]/45'
+                        }`}
+                      />
+                    </div>
+
+                    <div
+                      className={`relative mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 font-mono text-xs sm:text-sm font-bold tabular-nums ${
+                        canAscend ? 'text-[#141006]' : 'text-[#64748B]'
+                      }`}
+                    >
+                      {canAscend ? (
+                        <>
+                          <span>+{bnFormat(pendingShards, 0)} Astral Shards</span>
+                          <span className="opacity-45">✦</span>
+                          {pendingSp > 0 ? (
+                            <span className="px-2 py-0.5 rounded bg-[#090C11]/85 text-emerald-300 border border-emerald-400/50">
+                              +{pendingSp} Skill Point{pendingSp > 1 ? 's' : ''} (New Stage{' '}
+                              {snap.highestStage} Record!)
+                            </span>
+                          ) : (
+                            <span className="font-semibold opacity-80">
+                              0 New SP (Push past Stage {snap.bestAscendedStage} to earn SP)
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span>
+                          {pendingShards.m <= 0
+                            ? `Currently Stage ${snap.highestStage} / 5 · Unlock Astral Shards & First +5 Skill Points at Stage 5`
+                            : `Clear Stage ${snap.stage} to unlock this Ascension (+${bnFormat(pendingShards, 0)} Shards)`}
+                        </span>
+                      )}
+                    </div>
                   </button>
                 ) : (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onAscend();
-                        setConfirmAscend(false);
-                      }}
-                      className="px-3.5 py-2 text-xs font-semibold rounded-md bg-rose-600 text-white hover:bg-rose-500 whitespace-nowrap"
-                    >
-                      Confirm Ascension
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmAscend(false)}
-                      className="px-3 py-2 text-xs font-medium rounded-md border border-white/[0.12] text-[#94A3B8] hover:text-white whitespace-nowrap"
-                    >
-                      Cancel
-                    </button>
+                  <div className="w-full p-5 rounded-lg border-2 border-[#FDE047]/75 bg-gradient-to-r from-[#1E1418] via-[#26171C] to-[#1E1418] shadow-[0_0_32px_rgba(244,63,94,0.24)] flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div className="text-center sm:text-left">
+                      <div className="font-[var(--font-display)] text-base font-bold uppercase tracking-wider text-[#FEF08A] flex items-center justify-center sm:justify-start gap-2">
+                        <Crown className="w-4 h-4 text-[#FDE047]" />
+                        <span>Seal Your Legend &amp; Ascend?</span>
+                      </div>
+                      <p className="text-xs font-mono text-[#E2E8F0] mt-1 tabular-nums">
+                        Claim{' '}
+                        <span className="text-[#F0B849] font-semibold">
+                          +{bnFormat(pendingShards, 0)} Shards
+                        </span>
+                        {pendingSp > 0 ? (
+                          <>
+                            {' '}
+                            and{' '}
+                            <span className="text-emerald-300 font-semibold">
+                              +{pendingSp} Skill Point{pendingSp > 1 ? 's' : ''}
+                            </span>
+                          </>
+                        ) : (
+                          ' (0 new SP — record unchanged)'
+                        )}
+                        . Deploy at Stage {predictedStartStage.startStage}.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAscend();
+                          setConfirmAscend(false);
+                        }}
+                        className="px-6 py-3 text-sm font-extrabold uppercase tracking-wider rounded-md bg-gradient-to-r from-[#D99B26] via-[#FDE047] to-[#D99B26] text-[#090C11] hover:brightness-110 shadow-[0_0_20px_rgba(253,224,71,0.4)] transition-all whitespace-nowrap cursor-pointer"
+                      >
+                        Confirm Ascension
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmAscend(false)}
+                        className="px-4 py-3 text-xs font-semibold rounded-md border border-white/[0.15] bg-[#0E131B] text-[#CBD5E1] hover:text-white hover:border-white/30 whitespace-nowrap cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

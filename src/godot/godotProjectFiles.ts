@@ -208,7 +208,6 @@ func aggregate_effects(unlocked_map: Dictionary) -> Dictionary:
 \t\t"offlineYieldPct": 0.0, "shardYieldPct": 0.0, "doubleXpChance": 0.0,
 \t\t"maxManaPct": 0.0, "manaRegenPct": 0.0, "manaOnHit": 0.0,
 \t\t"specialDamagePct": 0.0, "specialEchoChance": 0.0, "specialCritBonus": 0.0,
-\t\t"waveRetentionBonus": 0.0,
 \t\t"immortal_bastion": false, "cataclysmic_rampage": false,
 \t\t"midas_singularity": false, "astral_supernova": false,
 \t\t"bloodforged_juggernaut": false, "golden_warlord": false, "aether_alchemist": false
@@ -969,11 +968,6 @@ func _setup_tray_indicator() -> void:
 \tif DisplayServer.get_name().begins_with("headless"):
 \t\treturn
 \t_tray_menu = PopupMenu.new()
-\t_tray_menu.add_item("Open Command Hub", 0)
-\t_tray_menu.add_item("Constellation Skill Web", 1)
-\t_tray_menu.add_item("Armory & Forge", 2)
-\t_tray_menu.add_item("Display & Settings", 3)
-\t_tray_menu.add_separator()
 \t_tray_menu.add_item("Quit Taskbar Knight", 9)
 \t_tray_menu.id_pressed.connect(_on_tray_menu_id)
 \tadd_child(_tray_menu)
@@ -985,23 +979,18 @@ func _setup_tray_indicator() -> void:
 \tadd_child(_tray_indicator)
 
 func _on_tray_indicator_pressed(mouse_button: int, mouse_pos: Vector2i) -> void:
-\tif mouse_button == MOUSE_BUTTON_LEFT:
-\t\tsuppress_focus_open(0.6)
-\t\tpopup_manager.toggle_main_window("hero")
-\telif mouse_button == MOUSE_BUTTON_RIGHT and _tray_menu:
+\tif mouse_button == MOUSE_BUTTON_RIGHT and _tray_menu:
 \t\t_tray_menu.position = mouse_pos
 \t\t_tray_menu.popup()
+\telse:
+\t\t# Left-click directly opens the main Command Hub panel (no options popup)
+\t\tsuppress_focus_open(0.6)
+\t\tpopup_manager.open_or_focus_main_window("hero")
 
 func _on_tray_menu_id(id: int) -> void:
-\tsuppress_focus_open(0.6)
-\tmatch id:
-\t\t0: popup_manager.open_or_focus_main_window("hero")
-\t\t1: popup_manager.open_or_focus_main_window("skills")
-\t\t2: popup_manager.open_or_focus_main_window("armory")
-\t\t3: popup_manager.open_or_focus_main_window("settings")
-\t\t9:
-\t\t\tSaveSystem.save_game()
-\t\t\tget_tree().quit()
+\tif id == 9:
+\t\tSaveSystem.save_game()
+\t\tget_tree().quit()
 
 func _apply_win32_clickthrough(force: bool = false) -> void:
 \tDisplayServer.window_set_mouse_passthrough(PackedVector2Array())
@@ -1304,14 +1293,82 @@ func _draw() -> void:
 \tfor proj in GameEngine.projectiles:
 \t\tdraw_rect(Rect2(float(proj["x"]), float(proj["y"]) + y_offset, 9, 3), proj["color"])
 
-\t# 7. Auto-Firing Sword-Element Mana Special Waves (scales down visually as power halves per enemy)
-\tfor wave in GameEngine.mana_waves:
-\t\tvar pr := clampf(float(wave.get("power_ratio", 1.0)), 0.1, 1.0)
-\t\tvar h_scale := 0.48 + 0.52 * pr
-\t\tvar col: Color = wave["color"]
-\t\tdraw_rect(Rect2(float(wave["x"]) - 14, ground_y - 38 * h_scale, 14, 34 * h_scale), Color(col.r, col.g, col.b, 0.45 * pr))
-\t\tdraw_rect(Rect2(float(wave["x"]), ground_y - 42 * h_scale, 8, 40 * h_scale), Color(col.r, col.g, col.b, 0.35 + 0.65 * pr))
-\t\tdraw_rect(Rect2(float(wave["x"]) + 6, ground_y - 38 * h_scale, 4, 32 * h_scale), Color(1, 1, 1, 0.35 + 0.65 * pr))
+\t# 7. Single-Target Arcane Smite VFX (Blade Trail + Raining Sword-Aura Thunderbolt + Enemy Blast)
+\tfor sm in GameEngine.smite_effects:
+\t\tvar prog := clampf(1.0 - float(sm["life"]) / maxf(0.01, float(sm["max_life"])), 0.0, 1.0)
+\t\tvar pcol: Color = sm["primary"]
+\t\tvar scol: Color = sm["secondary"]
+\t\tvar hx := float(sm["hero_x"]) + 16.0
+\t\tvar tx := float(sm["target_x"])
+\t\tvar iy := ground_y - float(sm["impact_y_off"])
+\t\tvar seed_v := float(sm["seed"])
+
+\t\t# 7a. Knight Blade Trail on the attack
+\t\tif prog < 0.58:
+\t\t\tvar sa := clampf(1.0 - prog / 0.58, 0.0, 1.0)
+\t\t\tvar sy := ground_y - 19.0
+\t\t\tdraw_rect(Rect2(hx - 4.0, sy - 18.0, 12.0, 4.0), Color(pcol.r, pcol.g, pcol.b, 0.52 * sa))
+\t\t\tdraw_rect(Rect2(hx + 4.0, sy - 14.0, 12.0, 5.0), Color(pcol.r, pcol.g, pcol.b, 0.52 * sa))
+\t\t\tdraw_rect(Rect2(hx + 9.0, sy - 9.0, 11.0, 16.0), Color(pcol.r, pcol.g, pcol.b, 0.52 * sa))
+\t\t\tdraw_rect(Rect2(hx + 3.0, sy + 7.0, 11.0, 5.0), Color(pcol.r, pcol.g, pcol.b, 0.52 * sa))
+\t\t\tdraw_rect(Rect2(hx + 8.0, sy - 12.0, 8.0, 5.0), Color(scol.r, scol.g, scol.b, 0.82 * sa))
+\t\t\tdraw_rect(Rect2(hx + 12.0, sy - 7.0, 7.0, 13.0), Color(scol.r, scol.g, scol.b, 0.82 * sa))
+\t\t\tdraw_rect(Rect2(hx + 15.0, sy - 7.0, 4.0, 12.0), Color(1.0, 1.0, 1.0, 0.95 * sa))
+
+\t\t# 7b. Raining Thunderbolt from sky to enemy (colored to equipped sword aura)
+\t\tif prog < 0.68:
+\t\t\tvar bphase := prog / 0.68
+\t\t\tvar reach := minf(1.0, prog / 0.11)
+\t\t\tvar balpha := 1.0 if bphase < 0.25 else clampf(1.0 - (bphase - 0.25) / 0.75, 0.0, 1.0)
+\t\t\tvar flk := 1.0 if sin(prog * 75.0 + seed_v * 3.0) > -0.45 else 0.62
+\t\t\tvar pts := PackedVector2Array()
+\t\t\tvar segs := 9
+\t\t\tfor si in range(segs + 1):
+\t\t\t\tvar t := float(si) / float(segs)
+\t\t\t\tvar py := iy * reach * t
+\t\t\t\tvar jit := 3.0 if si == 0 else (0.0 if si == segs else 12.0)
+\t\t\t\tvar h := sin(seed_v * 19.37 + float(si) * 7.13 + floorf(prog * 18.0) * 2.1)
+\t\t\t\tpts.append(Vector2(tx + roundf(h * jit), py))
+\t\t\tdraw_rect(Rect2(tx - 18.0, 0.0, 36.0, 5.0), Color(pcol.r, pcol.g, pcol.b, 0.55 * balpha * flk))
+\t\t\tdraw_polyline(pts, Color(pcol.r, pcol.g, pcol.b, 0.34 * balpha * flk), 10.0)
+\t\t\tdraw_polyline(pts, Color(pcol.r, pcol.g, pcol.b, 0.88 * balpha * flk), 5.5)
+\t\t\tdraw_polyline(pts, Color(scol.r, scol.g, scol.b, 0.95 * balpha * flk), 3.0)
+\t\t\tdraw_polyline(pts, Color(1.0, 1.0, 1.0, 0.98 * balpha * flk), 1.5)
+\t\t\tif reach > 0.65 and pts.size() >= 7:
+\t\t\t\tfor fi in range(2):
+\t\t\t\t\tvar orig: Vector2 = pts[3 if fi == 0 else 6]
+\t\t\t\t\tvar dir := -1.0 if fi == 0 else 1.0
+\t\t\t\t\tvar mid := orig + Vector2(dir * 12.0, 10.0)
+\t\t\t\t\tvar tip := mid + Vector2(dir * 8.0, 11.0)
+\t\t\t\t\tdraw_polyline(PackedVector2Array([orig, mid, tip]), Color(pcol.r, pcol.g, pcol.b, 0.72 * balpha * flk), 2.8)
+\t\t\t\t\tdraw_polyline(PackedVector2Array([orig, mid, tip]), Color(scol.r, scol.g, scol.b, 0.90 * balpha * flk), 1.4)
+
+\t\t# 7c. Enemy Blast Animation (Impact flash, shockwave ring, ground pulse & pixel sparks)
+\t\tif prog >= 0.05:
+\t\t\tvar bp := clampf((prog - 0.05) / 0.95, 0.0, 1.0)
+\t\t\tvar ba := clampf(1.0 - bp, 0.0, 1.0)
+\t\t\tif bp < 0.42:
+\t\t\t\tvar fa := clampf(1.0 - bp / 0.42, 0.0, 1.0)
+\t\t\t\tvar cr := 12.0 + bp * 26.0
+\t\t\t\tdraw_rect(Rect2(tx - cr, iy - cr, cr * 2.0, cr * 2.0), Color(pcol.r, pcol.g, pcol.b, 0.55 * fa))
+\t\t\t\tvar ir := maxf(3.0, cr * 0.56)
+\t\t\t\tdraw_rect(Rect2(tx - ir, iy - ir, ir * 2.0, ir * 2.0), Color(scol.r, scol.g, scol.b, 0.85 * fa))
+\t\t\t\tvar wr := maxf(2.0, cr * 0.34)
+\t\t\t\tdraw_rect(Rect2(tx - wr, iy - wr, wr * 2.0, wr * 2.0), Color(1.0, 1.0, 1.0, 0.95 * fa))
+\t\t\tvar ring_r := 8.0 + bp * 32.0
+\t\t\tdraw_arc(Vector2(tx, iy), ring_r, 0.0, TAU, 24, Color(pcol.r, pcol.g, pcol.b, 0.78 * ba), maxf(1.5, 4.2 * (1.0 - bp * 0.6)))
+\t\t\tdraw_arc(Vector2(tx, iy), ring_r * 0.82, 0.0, TAU, 24, Color(scol.r, scol.g, scol.b, 0.92 * ba), maxf(1.0, 2.0 * (1.0 - bp * 0.5)))
+\t\t\tvar ww := 16.0 + bp * 44.0
+\t\t\tdraw_rect(Rect2(tx - ww * 0.5, ground_y - 3.0, ww, 4.0), Color(pcol.r, pcol.g, pcol.b, 0.65 * ba))
+\t\t\tdraw_rect(Rect2(tx - ww * 0.33, ground_y - 2.0, ww * 0.66, 2.0), Color(1.0, 1.0, 1.0, 0.85 * ba))
+\t\t\tfor sp in range(10):
+\t\t\t\tvar ang := (float(sp) / 10.0) * TAU + fmod(seed_v, 7.0) * 0.31
+\t\t\t\tvar dist := 5.0 + bp * (16.0 + float((sp * 13 + int(seed_v * 11.0)) % 22))
+\t\t\t\tvar spx := tx + cos(ang) * dist
+\t\t\t\tvar spy := iy + sin(ang) * dist * 0.8 - bp * 10.0
+\t\t\t\tvar ssz := 3.0 if (sp % 3 == 0) else 2.0
+\t\t\t\tvar spc := Color(1, 1, 1, ba) if (sp % 3 == 0) else (Color(scol.r, scol.g, scol.b, ba) if (sp % 2 == 0) else Color(pcol.r, pcol.g, pcol.b, ba))
+\t\t\t\tdraw_rect(Rect2(spx - 1.0, spy - 1.0, ssz, ssz), spc)
 
 \t# 8. Hero Overhead HP + Mana Gauges
 \tvar hp_r := BigNumber.ratio(GameEngine.hero_hp, GameEngine.hero_max_hp)
@@ -1526,6 +1583,7 @@ var apex_skill_sp_levels: int = 0
 
 var stage: int = 1
 var highest_stage: int = 1
+var best_ascended_stage: int = 0
 var run_start_stage: int = 1
 var stages_cleared_this_run: int = 0
 var consecutive_stage_deaths: int = 0
@@ -1550,7 +1608,7 @@ var stage_elapsed: float = 0.0
 var died_this_stage: bool = false
 var enemies: Array = []
 var projectiles: Array = []
-var mana_waves: Array = []
+var smite_effects: Array = []
 var chests: Array = []
 var floating_texts: Array = []
 
@@ -1559,6 +1617,7 @@ var _death_timer: float = 0.0
 var _immortal_cd: float = 0.0
 var _hit_counter: int = 0
 var _frenzy_timer: float = 0.0
+var _echo_smite_timer: float = 0.0
 var _out_of_combat: float = 0.0
 var _autosave_timer: float = 0.0
 var _skills_cache: Dictionary = {}
@@ -1592,8 +1651,9 @@ func set_stage_width(w: float) -> void:
 \t\tch["x"] = clampf(float(ch["x"]) * sc, 36.0, stage_width - 40.0)
 \tfor pr in projectiles:
 \t\tpr["x"] = clampf(float(pr["x"]) * sc, 0.0, stage_width)
-\tfor mw in mana_waves:
-\t\tmw["x"] = clampf(float(mw["x"]) * sc, 0.0, stage_width + 20.0)
+\tfor sm in smite_effects:
+\t\tsm["hero_x"] = clampf(float(sm["hero_x"]) * sc, 16.0, stage_width - 28.0)
+\t\tsm["target_x"] = clampf(float(sm["target_x"]) * sc, 48.0, stage_width - 28.0)
 
 func set_target_screen(screen_idx: int) -> void:
 \ttarget_screen = screen_idx
@@ -1770,16 +1830,16 @@ func get_hero_damage() -> Dictionary:
 \tvar might_bn := BigNumber.mul(BigNumber.pow_bn(1.35, float(relics.get("astral_might", 0))), apex_power_bn)
 \treturn BigNumber.mul_num(might_bn, base_dmg * maxf(0.25, 1.0 + float(_skills_cache.get("damagePct", 0.0))))
 
-func get_special_wave_multiplier() -> float:
+func get_special_smite_multiplier() -> float:
 \tvar apex_lv := float(get_total_apex_level())
-\tvar spec_pct := float(_skills_cache.get("specialDamagePct", 0.0)) + float(relics.get("overload_wave", 0)) * 0.30 + apex_lv * 0.22
-\treturn (1.6 + maxf(0.0, hero_max_mana - 50.0) * 0.012) * maxf(0.25, 1.0 + spec_pct)
+\tvar spec_pct := float(_skills_cache.get("specialDamagePct", 0.0)) + float(relics.get("overload_wave", 0)) * 0.22 + apex_lv * 0.18
+\tvar mana_excess := maxf(0.0, hero_max_mana - 50.0)
+\tvar mana_bonus := (log(1.0 + mana_excess / 45.0) / log(2.0)) * 0.45
+\tvar smite_pct_bonus := (log(1.0 + maxf(0.0, spec_pct) * 0.85) / log(2.0)) * 0.95
+\treturn maxf(1.25, (1.65 + mana_bonus) * (1.0 + smite_pct_bonus))
 
-func get_wave_retention() -> float:
-\treturn clampf(0.50 + float(_skills_cache.get("waveRetentionBonus", 0.0)), 0.35, 0.75)
-
-func get_special_wave_damage() -> Dictionary:
-\treturn BigNumber.mul_num(get_hero_damage(), get_special_wave_multiplier())
+func get_special_smite_damage() -> Dictionary:
+\treturn BigNumber.mul_num(get_hero_damage(), get_special_smite_multiplier())
 
 func get_dps_estimate() -> Dictionary:
 \tvar aspd := get_attack_speed()
@@ -1788,41 +1848,13 @@ func get_dps_estimate() -> Dictionary:
 \tvar expected_crit := BigNumber.pow_bn(cd, cc)
 \tvar phys := BigNumber.mul_num(BigNumber.mul(get_hero_damage(), expected_crit), aspd)
 \tvar casts := (mana_regen_per_sec + (float(_skills_cache.get("manaOnHit", 0.0)) + float(relics.get("aether_siphon", 0)) * 4.0) * aspd) / maxf(10.0, hero_max_mana)
-\tvar spec := BigNumber.mul_num(BigNumber.mul(get_special_wave_damage(), expected_crit), casts)
+\tvar spec := BigNumber.mul_num(BigNumber.mul(get_special_smite_damage(), expected_crit), casts)
 \treturn BigNumber.add(phys, spec)
 
-func get_skill_point_cost_at(idx: int) -> Dictionary:
-\tvar n := float(maxi(0, idx))
-\tvar raw := BigNumber.add(BigNumber.mul_num(BigNumber.pow_bn(1.145, n), 2.0), BigNumber.make(1.5 * n))
-\tvar disc := pow(0.955, float(maxi(0, int(relics.get("skillful_awakening", 0)))))
-\tvar res := BigNumber.mul_num(raw, disc)
-\treturn res if BigNumber.gte(res, BigNumber.make(1.0)) else BigNumber.make(1.0)
-
-func get_next_skill_point_cost() -> Dictionary:
-\treturn get_skill_point_cost_at(skill_points_purchased)
-
-func get_skill_point_bulk_cost(count: int = 1) -> Dictionary:
-\tvar total := BigNumber.make(0.0)
-\tvar qty := maxi(1, count)
-\tfor i in range(qty):
-\t\ttotal = BigNumber.add(total, get_skill_point_cost_at(skill_points_purchased + i))
-\treturn total
-
-func buy_skill_points(count: int = 1) -> bool:
-\tvar qty := maxi(1, count)
-\tvar cost := get_skill_point_bulk_cost(qty)
-\tif not BigNumber.gte(astral_shards, cost):
-\t\treturn false
-\tastral_shards = BigNumber.sub(astral_shards, cost)
-\tif float(astral_shards["m"]) < 0.0: astral_shards = BigNumber.make(0.0)
-\tskill_points += qty
-\tskill_points_purchased += qty
-\tSaveSystem.save_game()
-\tstate_changed.emit()
-\treturn true
-
-func buy_skill_point() -> bool:
-\treturn buy_skill_points(1)
+func get_pending_ascension_sp() -> int:
+\tif highest_stage < 5 or highest_stage <= best_ascended_stage:
+\t\treturn 0
+\treturn highest_stage - best_ascended_stage
 
 func unlock_skill(node_id: String) -> bool:
 \tif node_id == SkillTreeData.APEX_SKILL_ID:
@@ -1922,7 +1954,8 @@ func _crit_tier_color(tier: int) -> Color:
 \t\t_: return Color("#C084FC")
 
 func spawn_stage() -> void:
-\tenemies.clear(); projectiles.clear(); mana_waves.clear(); chests.clear(); floating_texts.clear()
+\tenemies.clear(); projectiles.clear(); smite_effects.clear(); chests.clear(); floating_texts.clear()
+\t_echo_smite_timer = 0.0
 \thero_x = 16.0; hero_hp = hero_max_hp.duplicate(); hero_mana = minf(hero_mana, hero_max_mana * 0.20); hero_anim = "walk"
 \tstage_elapsed = 0.0; died_this_stage = false
 \tvar base_hp := get_enemy_base_hp(stage)
@@ -2009,44 +2042,37 @@ func _step_single(delta: float) -> void:
 \t\t\thero_x = 16.0; hero_hp = hero_max_hp.duplicate(); hero_anim = "walk"
 \t\treturn
 
-\t# Mana Regeneration & Auto-Firing Sword-Element Special Wave (fires when an enemy is in close engagement range)
-\thero_mana = minf(hero_max_mana, hero_mana + mana_regen_per_sec * delta)
-\tvar max_wave_trigger_dist := 220.0
-\tvar has_target := false
-\tfor e in enemies:
-\t\tif not e["dead"] and float(e["x"]) > hero_x and (float(e["x"]) - hero_x) <= max_wave_trigger_dist:
-\t\t\thas_target = true; break
-\tif hero_mana >= hero_max_mana and has_target:
-\t\thero_mana = hero_max_mana * 0.35 if bool(_skills_cache.get("astral_supernova", false)) else 0.0
-\t\tvar sw: Dictionary = SpriteFactory.SWORD_TIERS[clampi(sword_tier, 0, SpriteFactory.SWORD_TIERS.size() - 1)]
-\t\tvar ct := _roll_crit_tier(get_crit_chance() + float(_skills_cache.get("specialCritBonus", 0.0)), 1 if bool(_skills_cache.get("astral_supernova", false)) else 0)
-\t\tvar wdmg := get_special_wave_damage()
-\t\tif ct > 0: wdmg = BigNumber.mul(wdmg, BigNumber.pow_bn(get_crit_damage(), float(ct)))
-\t\tvar wcol: Color = Color("#38BDF8") if str(sw["aura"]) == "none" else sw["aura_primary"]
-\t\tmana_waves.append({"x": hero_x + 22.0, "dmg": wdmg, "crit_tier": ct, "color": wcol, "hit": [], "power_ratio": 1.0})
-\t\t_push_float(hero_x + 8.0, 26.0, "MANA WAVE!", Color("#38BDF8"))
+\t# Advance active Arcane Smite VFX timers
+\tfor i in range(smite_effects.size() - 1, -1, -1):
+\t\tvar sm: Dictionary = smite_effects[i]
+\t\tsm["life"] = float(sm["life"]) - delta
+\t\tif float(sm["life"]) <= 0.0:
+\t\t\tsmite_effects.remove_at(i)
 
-\tvar retention := get_wave_retention()
-\tfor i in range(mana_waves.size() - 1, -1, -1):
-\t\tvar w: Dictionary = mana_waves[i]
-\t\tw["x"] = float(w["x"]) + 310.0 * delta
-\t\tfor idx in range(enemies.size()):
-\t\t\tvar en: Dictionary = enemies[idx]
-\t\t\tvar hit_rad := 48.0 if bool(en.get("is_gigantic_boss", false)) else 26.0
-\t\t\tif not en["dead"] and not w["hit"].has(idx) and absf(float(w["x"]) - float(en["x"])) <= hit_rad:
-\t\t\t\tvar hit_idx: int = w["hit"].size()
-\t\t\t\tw["hit"].append(idx)
-\t\t\t\tvar decay := pow(retention, float(hit_idx))
-\t\t\t\tw["power_ratio"] = decay * retention
-\t\t\t\tvar hit_dmg := BigNumber.mul_num(w["dmg"], decay)
-\t\t\t\ten["hp"] = BigNumber.sub(en["hp"], hit_dmg)
-\t\t\t\ten["flash"] = 0.10
-\t\t\t\tvar fy := randf_range(-20.0, 16.0) if bool(en.get("is_gigantic_boss", false)) else 34.0
-\t\t\t\t_push_float(float(en["x"]) + randf_range(-16.0, 14.0), fy, BigNumber.fmt(hit_dmg), _crit_tier_color(int(w.get("crit_tier", 0))))
-\t\t\t\tif float(en["hp"]["m"]) <= 0.0:
-\t\t\t\t\t_on_enemy_killed(en)
-\t\tif float(w["x"]) > stage_width + 40.0 or float(w["power_ratio"]) < 0.03:
-\t\t\tmana_waves.remove_at(i)
+\t# Mana Regeneration & Single-Target Melee Arcane Smite (never crosses the screen)
+\thero_mana = minf(hero_max_mana, hero_mana + mana_regen_per_sec * delta)
+\tvar smite_target = null
+\tfor e in enemies:
+\t\tif e["dead"]: continue
+\t\tvar max_reach := (64.0 if bool(e.get("is_gigantic_boss", false)) else 32.0) + 14.0
+\t\tvar dist := float(e["x"]) - hero_x
+\t\tif dist >= -8.0 and dist <= max_reach:
+\t\t\tsmite_target = e; break
+\tif hero_mana >= hero_max_mana and smite_target != null:
+\t\t_trigger_mana_smite(smite_target, false)
+
+\tif _echo_smite_timer > 0.0:
+\t\t_echo_smite_timer -= delta
+\t\tif _echo_smite_timer <= 0.0:
+\t\t\tvar echo_t = null
+\t\t\tfor e in enemies:
+\t\t\t\tif e["dead"]: continue
+\t\t\t\tvar max_reach := (64.0 if bool(e.get("is_gigantic_boss", false)) else 32.0) + 18.0
+\t\t\t\tvar dist := float(e["x"]) - hero_x
+\t\t\t\tif dist >= -8.0 and dist <= max_reach:
+\t\t\t\t\techo_t = e; break
+\t\t\tif echo_t != null:
+\t\t\t\t_trigger_mana_smite(echo_t, true)
 
 \t# Update hit flashes & ranged enemy projectiles
 \tfor en in enemies:
@@ -2136,6 +2162,42 @@ func _strike_enemy(target: Dictionary) -> void:
 \tvar fy := randf_range(-20.0, 16.0) if bool(target.get("is_gigantic_boss", false)) else 34.0
 \t_push_float(float(target["x"]) + randf_range(-16.0, 12.0), fy, lbl, _crit_tier_color(ct))
 \tif float(target["hp"]["m"]) <= 0.0: _on_enemy_killed(target)
+
+func _trigger_mana_smite(target: Dictionary, is_echo: bool) -> void:
+\tif not is_echo:
+\t\thero_mana = hero_max_mana * 0.30 if bool(_skills_cache.get("astral_supernova", false)) else 0.0
+\t\tvar echo_chance := minf(0.85, float(_skills_cache.get("specialEchoChance", 0.0)) + float(relics.get("cosmic_echo", 0)) * 0.07)
+\t\tif echo_chance > 0.0 and randf() < echo_chance:
+\t\t\t_echo_smite_timer = 0.24
+\thero_anim = "attack"
+\tvar sw: Dictionary = SpriteFactory.SWORD_TIERS[clampi(sword_tier, 0, SpriteFactory.SWORD_TIERS.size() - 1)]
+\tvar pcol: Color = Color("#38BDF8") if str(sw["aura"]) == "none" else sw["aura_primary"]
+\tvar scol: Color = Color("#E0F2FE") if str(sw["aura"]) == "none" else sw["aura_secondary"]
+\tvar ct := _roll_crit_tier(get_crit_chance() + float(_skills_cache.get("specialCritBonus", 0.0)), 1 if bool(_skills_cache.get("astral_supernova", false)) else 0)
+\tvar sdmg := get_special_smite_damage()
+\tif ct > 0: sdmg = BigNumber.mul(sdmg, BigNumber.pow_bn(get_crit_damage(), float(ct)))
+\tif (bool(target.get("is_boss", false)) or bool(target.get("is_mini", false))):
+\t\tvar boss_b := float(relics.get("boss_hunter", 0)) * 0.25
+\t\tif boss_b > 0.0: sdmg = BigNumber.mul_num(sdmg, 1.0 + boss_b)
+\tvar is_g := bool(target.get("is_gigantic_boss", false))
+\tvar iy_off := minf(82.0, float(target.get("height_px", 168.0)) * 0.42) if is_g else (30.0 if bool(target.get("hovering", false)) else (24.0 if bool(target.get("is_boss", false)) else 18.0))
+\tsmite_effects.append({
+\t\t"hero_x": hero_x,
+\t\t"target_x": float(target["x"]) + (0.0 if is_g else 12.0),
+\t\t"impact_y_off": iy_off,
+\t\t"primary": pcol,
+\t\t"secondary": scol,
+\t\t"life": 0.48,
+\t\t"max_life": 0.48,
+\t\t"seed": randf() * 100.0 + stage_elapsed * 13.0
+\t})
+\ttarget["hp"] = BigNumber.sub(target["hp"], sdmg)
+\ttarget["flash"] = 0.14
+\tvar fy := randf_range(-20.0, 16.0) if is_g else 30.0
+\tvar lbl := ("ECHO SMITE " if is_echo else "SMITE ") + BigNumber.fmt(sdmg) + ("!" if ct >= 1 else "")
+\t_push_float(float(target["x"]) + randf_range(-12.0, 12.0), fy, lbl, _crit_tier_color(ct) if ct > 0 else pcol)
+\tif float(target["hp"]["m"]) <= 0.0:
+\t\t_on_enemy_killed(target)
 
 func _on_enemy_killed(target: Dictionary) -> void:
 \ttarget["dead"] = true
@@ -2236,8 +2298,14 @@ func ascend() -> bool:
 \tif not can_ascend(): return false
 \tvar pending := get_pending_astral_shards()
 \tvar prev_highest := highest_stage
+\tvar earned_sp := get_pending_ascension_sp()
 \tastral_shards = BigNumber.add(astral_shards, pending)
 \tascensions += 1
+\tif earned_sp > 0:
+\t\tskill_points += earned_sp
+\t\tbest_ascended_stage = prev_highest
+\telif prev_highest > best_ascended_stage:
+\t\tbest_ascended_stage = prev_highest
 \tvar starter_forge := clampi(int(relics.get("ancestral_blade", 0)), 0, SpriteFactory.MAX_FORGE_LEVEL)
 \tvar waystone_lv := int(relics.get("stage_momentum", 0))
 \tlevel = 1; xp = BigNumber.make(0.0)
@@ -2318,7 +2386,7 @@ func hard_reset() -> void:
 \tarmor_tier = 0; sword_tier = 0; _init_inventories(0)
 \tauto_fuse_duplicates = false; auto_allocate_stats = false; safe_start_enabled = true
 \tunlocked_skills.clear(); apex_skill_shard_levels = 0; apex_skill_sp_levels = 0
-\tstage = 1; highest_stage = 1; run_start_stage = 1; lock_stage = false
+\tstage = 1; highest_stage = 1; best_ascended_stage = 0; run_start_stage = 1; lock_stage = false
 \tascensions = 0; astral_shards = BigNumber.make(0.0); relics.clear(); active_speed = 1
 \tstages_cleared_this_run = 0; consecutive_stage_deaths = 0
 \trecalculate_stats(); spawn_stage(); SaveSystem.save_game(); state_changed.emit()
@@ -2357,6 +2425,7 @@ func serialize_state() -> Dictionary:
 \t\t"apex_skill_shard_levels": GameEngine.apex_skill_shard_levels,
 \t\t"apex_skill_sp_levels": GameEngine.apex_skill_sp_levels,
 \t\t"stage": GameEngine.stage, "highest_stage": GameEngine.highest_stage,
+\t\t"best_ascended_stage": GameEngine.best_ascended_stage,
 \t\t"lock_stage": GameEngine.lock_stage, "ascensions": GameEngine.ascensions,
 \t\t"astral_shards": GameEngine.astral_shards, "relics": GameEngine.relics
 \t}
@@ -2416,12 +2485,21 @@ func apply_dict(d: Dictionary) -> void:
 \tGameEngine.run_start_stage = clampi(int(d.get("run_start_stage", 1)), 1, GameEngine.highest_stage)
 \tGameEngine.lock_stage = bool(d.get("lock_stage", false))
 \tGameEngine.ascensions = maxi(0, int(d.get("ascensions", 0)))
+\tGameEngine.best_ascended_stage = maxi(0, int(d.get("best_ascended_stage", GameEngine.highest_stage if GameEngine.ascensions > 0 else 0)))
 \tGameEngine.astral_shards = d.get("astral_shards", { "m": 0.0, "e": 0 })
 \tGameEngine.relics = d.get("relics", {})
 \t# Refund retired Celestial Auto-Ascension relic (50,000,000 Astral Shards)
 \tif int(GameEngine.relics.get("auto_ascend", 0)) >= 1:
 \t\tGameEngine.relics.erase("auto_ascend")
 \t\tGameEngine.astral_shards = BigNumber.add(GameEngine.astral_shards, BigNumber.make(50000000.0))
+\t# Refund retired Skillful Awakening SP-discount relic (SP is now earned strictly via record-breaking Ascensions)
+\tvar old_awk := int(GameEngine.relics.get("skillful_awakening", 0))
+\tif old_awk >= 1:
+\t\tGameEngine.relics.erase("skillful_awakening")
+\t\tvar ref := BigNumber.make(0.0)
+\t\tfor ri in range(mini(25, old_awk)):
+\t\t\tref = BigNumber.add(ref, BigNumber.mul_num(BigNumber.pow_bn(1.95, float(ri)), 5.0))
+\t\tGameEngine.astral_shards = BigNumber.add(GameEngine.astral_shards, ref)
 `,
     },
     {
@@ -2474,11 +2552,11 @@ A **100-pixel-tall**, transparent, always-on-top Windows desktop idle RPG anchor
 
 ## Key Features
 - **Multi-Monitor Support & Auto-Width Docking:** Open **Settings** from the unified character window to switch which monitor hosts the overlay—or press \`Win + Shift + Left/Right\`—and the 100px strip automatically resizes to match the full usable width of that monitor.
-- **Full-Visibility 100px Overlay:** All trees, bushes, rocks, parallax silhouettes, all 11 stage enemies, loot chests, Mana Special Waves, and floating combat numbers render crisply across the full width of your screen without Windows \`SetWindowRgn\` clipping.
-- **Non-Clickable Overlay & Taskbar Trigger:** The overlay is 100% click-through without clipping sprites or showing a black telemetry bar. Left-click the running **Taskbar Knight** icon in your Windows taskbar (or system tray) to open the unified Command Hub:
-  1. **Knight & Realm:** Live animated biome diorama, color-coordinated Vitality (HP), Mana Wave, and 2x Experience Curve bars, STR/VIT/DEX/MNA attribute cards, stage controls, and speed stepper.
+- **Full-Visibility 100px Overlay:** All trees, bushes, rocks, parallax silhouettes, all 11 stage enemies, loot chests, Arcane Smite thunderbolts, and floating combat numbers render crisply across the full width of your screen without Windows \`SetWindowRgn\` clipping.
+- **Non-Clickable Overlay & Taskbar Trigger:** The overlay is 100% click-through without clipping sprites or showing a black telemetry bar. Left-click the running **Taskbar Knight** icon in your Windows taskbar (or system tray) to directly open the unified Command Hub:
+  1. **Knight & Realm:** Live animated biome diorama, color-coordinated Vitality (HP), Arcane Smite, and 2x Experience Curve bars, STR/VIT/DEX/MNA attribute cards, stage controls, and speed stepper.
   2. **Armory & Forge:** All ${ARMOR_TIERS.length} Armor Plates and ${SWORD_TIERS.length} Swords visible (including unacquired tiers!) with live animated thumbnails and an interactive Knight Preview Stage supporting Idle/Walk/Attack/Chest/Death animations.
-  3. **Interactive Constellation Skill Web:** Pan-and-zoom branching constellation web displaying all ${SKILL_NODES.length} persistent nodes across 4 Wing Zones, Row 19 Ultimates, and the Row 21 Infinite Finale with glowing parent-child paths, Astral Shard SP purchasing, and 0-penalty Respec.
+  3. **Interactive Constellation Skill Web:** Pan-and-zoom branching constellation web displaying all ${SKILL_NODES.length} persistent nodes across 4 Wing Zones, Row 19 Ultimates, and the Row 21 Infinite Finale with glowing parent-child paths, record-based Ascension SP rewards, and 0-penalty Respec.
   4. **Ascension & Relics:** ${ASCENSION_RELICS.length} Relics and Power-Scaled Ascension Starts.
   5. **Settings:** Monitor switcher, Overlay rendering mode, Always-on-Top toggle, automation toggles, Base64 save backup/restore, and Quit Game.
 

@@ -19,8 +19,7 @@ import {
   BASE_SKILL_COUNT,
   BASE_SKILL_NODES,
   getApexSkillShardBulkCostBn,
-  getSkillPointBulkCostBn,
-  getSkillPointDiscountFactor,
+  getPendingAscensionSkillPoints,
   PrimaryWingId,
   SKILL_BRANCH_META,
   SKILL_NODES,
@@ -43,7 +42,6 @@ interface SkillTreePanelProps {
   canUnlock: (nodeId: string) => boolean;
   getLockStatus: (nodeId: string) => SkillLockStatus;
   onUnlock: (nodeId: string) => void;
-  onBuySkillPoints: (count: number) => void;
   onUpgradeApexShards: (count: number) => void;
   onUpgradeApexSp: (count: number | 'max') => void;
   onRespec: () => void;
@@ -79,7 +77,6 @@ export const SkillTreePanel: React.FC<SkillTreePanelProps> = ({
   canUnlock,
   getLockStatus,
   onUnlock,
-  onBuySkillPoints,
   onUpgradeApexShards,
   onUpgradeApexSp,
   onRespec,
@@ -275,14 +272,11 @@ export const SkillTreePanel: React.FC<SkillTreePanelProps> = ({
   ).length;
   const wingCounts = getWingUnlockCounts(sim.snapshot.unlockedSkills);
 
-  const awakeningLv = sim.snapshot.relics['skillful_awakening'] ?? 0;
-  const spDiscountPct = Math.round((1 - getSkillPointDiscountFactor(awakeningLv)) * 100);
-  const spCost1 = getSkillPointBulkCostBn(sim.snapshot.skillPointsPurchased, 1, awakeningLv);
-  const spCost5 = getSkillPointBulkCostBn(sim.snapshot.skillPointsPurchased, 5, awakeningLv);
-  const spCost10 = getSkillPointBulkCostBn(sim.snapshot.skillPointsPurchased, 10, awakeningLv);
-  const canAfford1 = bnGte(sim.snapshot.astralShards, spCost1);
-  const canAfford5 = bnGte(sim.snapshot.astralShards, spCost5);
-  const canAfford10 = bnGte(sim.snapshot.astralShards, spCost10);
+  const pendingRecordSp = getPendingAscensionSkillPoints(
+    sim.snapshot.highestStage,
+    sim.snapshot.bestAscendedStage
+  );
+  const bestAscendedStage = sim.snapshot.bestAscendedStage;
   const hoveredLock = hoveredNode ? getLockStatus(hoveredNode.id) : null;
 
   const jumpTargets: Array<{
@@ -455,53 +449,34 @@ export const SkillTreePanel: React.FC<SkillTreePanelProps> = ({
         </div>
       </div>
 
-      {/* Persistent Shard-to-Skill-Point Purchase Strip (Uncapped for Infinite Astral Omniscience) */}
-      <div className="mt-2 px-4 py-2 bg-[#141A24] border border-[#D99B26]/30 rounded-md flex flex-wrap items-center justify-between gap-3">
+      {/* Ascension Record Skill Point Progression Strip */}
+      <div className="mt-2 px-4 py-2.5 bg-[#141A24] border border-[#D99B26]/30 rounded-md flex flex-wrap items-center justify-between gap-3">
         <div className="text-xs font-mono text-[#CBD5E1] tabular-nums flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <span className="text-[#F0B849] font-semibold">
-            Astral Shards: {bnFormat(sim.snapshot.astralShards, 0)}
+            Available SP: {sim.snapshot.skillPoints}
           </span>
           <span className="text-white/20">·</span>
-          <span>
-            Total Owned SP: {totalOwnedPoints}
+          <span>Total Earned SP: {totalOwnedPoints}</span>
+          <span className="text-white/20">·</span>
+          <span className="text-sky-300">
+            Best Ascended Stage: {bestAscendedStage > 0 ? `Stage ${bestAscendedStage}` : 'None yet'}
           </span>
-          {spDiscountPct > 0 && (
-            <>
-              <span className="text-white/20">·</span>
-              <span className="text-emerald-400">Awakening Discount: -{spDiscountPct}%</span>
-            </>
-          )}
           <span className="text-white/20">·</span>
           <span className="text-[#94A3B8]">
             Ultimates: 12/wing (8+8 Hybrid) · Final ∞ Apex: All {BASE_SKILL_COUNT}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            disabled={!canAfford1}
-            onClick={() => onBuySkillPoints(1)}
-            className="px-2.5 py-1 text-xs font-semibold font-mono rounded bg-[#D99B26] text-[#0E1218] hover:bg-[#F0B849] disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap tabular-nums"
-          >
-            +1 SP ({bnFormat(spCost1, 0)})
-          </button>
-          <button
-            type="button"
-            disabled={!canAfford5}
-            onClick={() => onBuySkillPoints(5)}
-            className="px-2.5 py-1 text-xs font-semibold font-mono rounded border border-[#D99B26]/60 bg-[#1E2633] text-[#F0B849] hover:bg-[#D99B26]/20 disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap tabular-nums"
-          >
-            +5 SP ({bnFormat(spCost5, 0)})
-          </button>
-          <button
-            type="button"
-            disabled={!canAfford10}
-            onClick={() => onBuySkillPoints(10)}
-            className="px-2.5 py-1 text-xs font-semibold font-mono rounded border border-[#D99B26]/40 bg-[#1E2633] text-[#CBD5E1] hover:text-[#F0B849] hover:bg-[#D99B26]/15 disabled:opacity-35 disabled:cursor-not-allowed transition-colors whitespace-nowrap tabular-nums"
-          >
-            +10 SP ({bnFormat(spCost10, 0)})
-          </button>
+        <div className="text-xs font-mono tabular-nums shrink-0">
+          {pendingRecordSp > 0 ? (
+            <span className="text-emerald-300 font-semibold">
+              Next Ascension: +{pendingRecordSp} SP (New Stage {sim.snapshot.highestStage} Record!)
+            </span>
+          ) : (
+            <span className="text-[#94A3B8]">
+              Push past Stage {Math.max(4, bestAscendedStage)} &amp; Ascend to earn new SP
+            </span>
+          )}
         </div>
       </div>
 

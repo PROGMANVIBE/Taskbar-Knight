@@ -3253,7 +3253,6 @@ export interface SkillEffect {
   specialDamagePct?: number;
   specialEchoChance?: number;
   specialCritBonus?: number;
-  waveRetentionBonus?: number; // Softens the 50% per-enemy special wave decay
   ultimateId?:
     | 'immortal_bastion'
     | 'cataclysmic_rampage'
@@ -3528,13 +3527,13 @@ function generateGiganticSkillTree(): SkillNodeDef[] {
       seam: 2,
       id: 'bridge_s6_fa',
       name: 'Mana Overdrive Pact',
-      summary: 'Trade-off Pact: Weakens regular melee blows to unleash shattering Special Waves.',
-      formulaText: '+75% Special DMG · +12% Echo · +4% Wave Pierce · -18% Melee DMG',
+      summary: 'Trade-off Pact: Weakens regular melee blows to unleash shattering Arcane Smites.',
+      formulaText: '+55% Smite DMG · +12% Echo · +8% Smite Crit · -18% Melee DMG',
       isTradeoff: true,
       effect: {
-        specialDamagePct: 0.75,
+        specialDamagePct: 0.55,
         specialEchoChance: 0.12,
-        waveRetentionBonus: 0.04,
+        specialCritBonus: 0.08,
         damagePct: -0.18,
       },
     },
@@ -3570,14 +3569,14 @@ function generateGiganticSkillTree(): SkillNodeDef[] {
       seam: 2,
       id: 'bridge_s8_fa',
       name: 'Stormcaller Matrix',
-      summary: 'Hybrid Bridge: Synchronizes Fire/Lightning procs with heavy Mana Siphon.',
-      formulaText: '+18% Fire & Lightning Proc · +12 Mana on Hit · +5% Wave Pierce',
+      summary: 'Hybrid Bridge: Synchronizes Fire/Lightning procs with heavy Mana Siphon and Smite Crit.',
+      formulaText: '+18% Fire & Lightning Proc · +12 Mana on Hit · +10% Smite Crit',
       isTradeoff: false,
       effect: {
         fireProcPct: 0.18,
         lightningProcPct: 0.18,
         manaOnHit: 12,
-        waveRetentionBonus: 0.05,
+        specialCritBonus: 0.1,
       },
     },
 
@@ -3819,7 +3818,7 @@ function generateGiganticSkillTree(): SkillNodeDef[] {
           }
         );
       } else {
-        // Arcanist (Mana & Special Wave Mastery)
+        // Arcanist (Mana & Single-Target Arcane Smite Mastery)
         nodes.push({
           id: coreId,
           branch,
@@ -3829,9 +3828,9 @@ function generateGiganticSkillTree(): SkillNodeDef[] {
           row: coreRow,
           parentIds: prevParents,
           name: arcCoreNames[s - 1],
-          summary: `Depth ${s} Arcanist milestone expanding Max Mana and Special Wave potency.`,
-          formulaText: `+${15 + s * 3}% Max Mana · +${16 + s * 4}% Special DMG`,
-          effect: { maxManaPct: (15 + s * 3) / 100, specialDamagePct: (16 + s * 4) / 100 },
+          summary: `Depth ${s} Arcanist milestone expanding Max Mana and Arcane Smite potency.`,
+          formulaText: `+${15 + s * 3}% Max Mana · +${12 + s * 3}% Smite DMG`,
+          effect: { maxManaPct: (15 + s * 3) / 100, specialDamagePct: (12 + s * 3) / 100 },
         });
         nodes.push(
           {
@@ -3843,7 +3842,7 @@ function generateGiganticSkillTree(): SkillNodeDef[] {
             row: optRow,
             parentIds: [coreId],
             name: `Deep Mana Pool ${s}`,
-            summary: 'Expands total Max Mana to amplify the Special Wave attack multiplier.',
+            summary: 'Expands total Max Mana to amplify your single-target Arcane Smite multiplier.',
             formulaText: `+${16 + s * 4}% Max Mana · +${11 + s * 2}% Regen`,
             effect: { maxManaPct: (16 + s * 4) / 100, manaRegenPct: (11 + s * 2) / 100 },
           },
@@ -3856,7 +3855,7 @@ function generateGiganticSkillTree(): SkillNodeDef[] {
             row: optRow,
             parentIds: [coreId],
             name: `Siphon Flow ${s}`,
-            summary: 'Generates flat Mana on every sword strike and accelerates gauge fill.',
+            summary: 'Generates flat Mana on every sword strike and accelerates Smite charge.',
             formulaText: `+${2 + s} Mana/Hit · +${14 + s * 3}% Regen`,
             effect: { manaOnHit: 2 + s, manaRegenPct: (14 + s * 3) / 100 },
           },
@@ -3868,15 +3867,14 @@ function generateGiganticSkillTree(): SkillNodeDef[] {
             col: optCols[2],
             row: optRow,
             parentIds: [coreId],
-            name: `Piercing Wave ${s}`,
+            name: `Thunder Smite ${s}`,
             summary:
-              'Empowers Special Wave damage, echo casts, and preserves slightly more damage per enemy pierced.',
-            formulaText: `+${22 + s * 5}% Wave DMG · +${3 + Math.floor(s / 2)}% Echo · +1.5% Pierce`,
+              'Empowers single-target Arcane Smite thunderbolts with bonus damage, echo strikes, and Smite Crit.',
+            formulaText: `+${16 + s * 3}% Smite DMG · +${3 + Math.floor(s / 2)}% Echo · +4% Smite Crit`,
             effect: {
-              specialDamagePct: (22 + s * 5) / 100,
+              specialDamagePct: (16 + s * 3) / 100,
               specialEchoChance: (3 + Math.floor(s / 2)) / 100,
-              specialCritBonus: 0.03,
-              waveRetentionBonus: 0.015,
+              specialCritBonus: 0.04,
             },
           }
         );
@@ -4017,12 +4015,12 @@ function generateGiganticSkillTree(): SkillNodeDef[] {
       name: 'Aether Alchemist',
       isUltimate: true,
       summary:
-        'Hybrid Ultimate (Req: 8 Fortune & 8 Arcanist): Binds elemental lightning procs with surging Mana waves and shard fortune.',
-      formulaText: '+60% Max Mana · +80% Special DMG · +25% Elem Procs · +50% Shards',
+        'Hybrid Ultimate (Req: 8 Fortune & 8 Arcanist): Binds elemental lightning procs with surging Arcane Smites and shard fortune.',
+      formulaText: '+60% Max Mana · +60% Smite DMG · +25% Elem Procs · +50% Shards',
       effect: {
         ultimateId: 'aether_alchemist',
         maxManaPct: 0.6,
-        specialDamagePct: 0.8,
+        specialDamagePct: 0.6,
         fireProcPct: 0.25,
         lightningProcPct: 0.25,
         shardYieldPct: 0.5,
@@ -4040,13 +4038,13 @@ function generateGiganticSkillTree(): SkillNodeDef[] {
       name: 'Astral Supernova',
       isUltimate: true,
       summary:
-        'Arcanist Ultimate (Req: 12 Arcanist nodes): Mana Special Wave deals +250% damage, gains +1 Crit Tier, and refunds 35% Mana.',
-      formulaText: '+250% Wave DMG · +1 Crit Tier · 35% Mana Refund · +5% Pierce',
+        'Arcanist Ultimate (Req: 12 Arcanist nodes): Arcane Smite gains +120% damage, +1 Crit Tier, and refunds 30% Mana.',
+      formulaText: '+120% Smite DMG · +1 Crit Tier · 30% Mana Refund · +12% Smite Crit',
       effect: {
         ultimateId: 'astral_supernova',
-        specialDamagePct: 2.5,
+        specialDamagePct: 1.2,
         maxManaPct: 0.45,
-        waveRetentionBonus: 0.05,
+        specialCritBonus: 0.12,
       },
     }
   );
@@ -4072,8 +4070,8 @@ function generateGiganticSkillTree(): SkillNodeDef[] {
     isInfiniteCapstone: true,
     name: 'Astral Omniscience',
     summary:
-      'Infinite Finale (Req: All 167 Constellations): Scales DMG, HP, XP, Shards, Over-Crit, Mana, Waves, Armor, Luck & Offline endlessly. Upgrade with Astral Shards (1.55^Lv) or SP.',
-    formulaText: 'Per Lv: ×1.18 DMG/HP · ×1.15 XP/Shards · +4% Crit · +25% CD · +18% Mana · +22% Wave',
+      'Infinite Finale (Req: All 167 Constellations): Scales DMG, HP, XP, Shards, Over-Crit, Mana, Smites, Armor, Luck & Offline endlessly. Upgrade with Astral Shards (1.55^Lv) or SP.',
+    formulaText: 'Per Lv: ×1.18 DMG/HP · ×1.15 XP/Shards · +4% Crit · +25% CD · +18% Mana · +18% Smite',
     effect: {},
   });
 
@@ -4182,17 +4180,6 @@ export const ASCENSION_RELICS: AscensionRelicDef[] = [
     effectPerLevel: '+1 Extra Stat Point per Level-Up',
   },
   {
-    id: 'skillful_awakening',
-    name: 'Skillful Awakening',
-    category: 'economy',
-    description:
-      'Permanently discounts the Astral Shard cost of buying persistent Constellation Skill Points.',
-    baseCost: 5,
-    costGrowth: 1.95,
-    maxLevel: 20,
-    effectPerLevel: '-4.5% Skill Point Shard Cost (Multiplicative, up to ~60% off)',
-  },
-  {
     id: 'deathless_valor',
     name: 'Deathless Valor',
     category: 'survival',
@@ -4206,11 +4193,11 @@ export const ASCENSION_RELICS: AscensionRelicDef[] = [
     id: 'cosmic_echo',
     name: 'Cosmic Echo',
     category: 'offense',
-    description: 'Grants a chance for the Mana Special Wave to immediately fire a twin echo wave.',
+    description: 'Grants a chance for Arcane Smite to call down an immediate second thunderbolt.',
     baseCost: 6,
     costGrowth: 2.0,
     maxLevel: 10,
-    effectPerLevel: '+7% Double Special Wave Cast chance',
+    effectPerLevel: '+7% Double Arcane Smite chance',
   },
   {
     id: 'lifesteal_pact',
@@ -4307,13 +4294,13 @@ export const ASCENSION_RELICS: AscensionRelicDef[] = [
   },
   {
     id: 'overload_wave',
-    name: 'Overload Wave',
+    name: 'Thunderbolt Conduit',
     category: 'offense',
-    description: 'Infinitely amplifies the Base Attack × Mana modifier of every Special Wave.',
+    description: 'Infinitely amplifies the single-target damage scaling of every Arcane Smite.',
     baseCost: 4,
     costGrowth: 1.6,
     maxLevel: null,
-    effectPerLevel: '+30% Special Wave Multiplier per level (Infinite)',
+    effectPerLevel: '+22% Arcane Smite Power per level (Infinite)',
   },
   {
     id: 'arcane_wellspring',
@@ -4403,32 +4390,18 @@ export function getRelicBulkCostBn(
 }
 
 // ============================================================================
-// PERSISTENT CONSTELLATION SKILL POINT SHARD COST CURVE & DISCOUNT
+// ASCENSION RECORD SKILL POINT PROGRESSION (NO SP PURCHASING)
+// Earned strictly by Ascending after pushing past your previous best ascended stage.
 // ============================================================================
 
-export function getSkillPointDiscountFactor(awakeningLevel: number): number {
-  return Math.pow(0.955, Math.max(0, awakeningLevel));
-}
-
-export function getSkillPointCostBn(purchasedIndex: number, awakeningLevel: number): BigNum {
-  const n = Math.max(0, Math.floor(purchasedIndex));
-  const raw = bnAdd(bnMulNum(bnPow(1.145, n), 2), bnFromNumber(1.5 * n));
-  const discounted = bnFloor(bnMulNum(raw, getSkillPointDiscountFactor(awakeningLevel)));
-  const one = bnFromNumber(1);
-  return bnGte(discounted, one) ? discounted : one;
-}
-
-export function getSkillPointBulkCostBn(
-  purchasedSoFar: number,
-  count: number,
-  awakeningLevel: number
-): BigNum {
-  let total = bnFromNumber(0);
-  const safeCount = Math.max(1, Math.floor(count));
-  for (let i = 0; i < safeCount; i++) {
-    total = bnAdd(total, getSkillPointCostBn(purchasedSoFar + i, awakeningLevel));
-  }
-  return total;
+export function getPendingAscensionSkillPoints(
+  highestStage: number,
+  bestAscendedStage: number
+): number {
+  const safeHigh = Math.floor(highestStage);
+  const safeBest = Math.max(0, Math.floor(bestAscendedStage));
+  if (safeHigh < 5 || safeHigh <= safeBest) return 0;
+  return safeHigh - safeBest;
 }
 
 // ============================================================================

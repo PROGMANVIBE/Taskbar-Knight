@@ -432,10 +432,6 @@ export default function App() {
                 engine.unlockSkill(id);
                 forceUiSync();
               }}
-              onBuySkillPoints={(count) => {
-                engine.buySkillPoints(count);
-                forceUiSync();
-              }}
               onUpgradeApexShards={(count) => {
                 engine.upgradeApexSkillWithShards(count);
                 forceUiSync();
@@ -531,19 +527,15 @@ export default function App() {
             {/* Generic pinned app tiles */}
             <div className="pointer-events-none w-6 h-6 rounded bg-sky-400/20 border border-sky-300/30" />
             <div className="pointer-events-none w-6 h-6 rounded bg-emerald-400/20 border border-emerald-300/30" />
-            {/* Interactive Running Taskbar Knight Icon (Left-Click opens/toggles Command Hub) */}
+            {/* Interactive Running Taskbar Knight Icon (Left-Click directly opens the main Command Hub panel) */}
             <button
               type="button"
               onClick={() => {
-                if (activeView === 'overlay') {
-                  setDrawerOpen((v) => !v);
-                } else {
-                  setActiveView('overlay');
-                  setDrawerOpen(true);
-                }
+                setActiveView('overlay');
+                setDrawerOpen(true);
               }}
-              title="Taskbar Knight (Running) — Left-click to open or toggle Command Hub"
-              aria-label="Open or toggle Taskbar Knight Command Hub"
+              title="Taskbar Knight — Left-click to open Command Hub"
+              aria-label="Open Taskbar Knight Command Hub"
               className={`relative h-7 px-2 rounded flex items-center gap-1.5 border transition-colors cursor-pointer ${
                 drawerOpen || activeView !== 'overlay'
                   ? 'bg-[#D99B26]/25 border-[#F0B849]/75 text-[#FEF08A]'

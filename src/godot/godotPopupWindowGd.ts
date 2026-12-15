@@ -787,7 +787,6 @@ var _skill_web_canvas = null
 var _skill_title_lbl: Label = null
 var _skill_sub_lbl: Label = null
 var _skill_zoom_lbl: Label = null
-var _skill_sp_btns: Array = []
 var _skill_respec_btn: Button = null
 var _skill_insp_title: Label = null
 var _skill_insp_status: Label = null
@@ -1187,8 +1186,8 @@ func _build_hero_tab(parent: VBoxContainer) -> void:
 \tvar hp_pair := _make_gauge_block(gbox, "Vitality (HP)", COL_ROSE_TXT, COL_ROSE)
 \t_hp_val_lbl = hp_pair[0]; _hp_bar = hp_pair[1]
 
-\t# 2. Mana Wave Bar — Sky Blue
-\tvar mp_pair := _make_gauge_block(gbox, "Mana Wave", COL_SKY_TXT, COL_SKY)
+\t# 2. Arcane Smite Mana Bar — Sky Blue
+\tvar mp_pair := _make_gauge_block(gbox, "Arcane Smite", COL_SKY_TXT, COL_SKY)
 \t_mp_val_lbl = mp_pair[0]; _mp_bar = mp_pair[1]; _mp_title_lbl = mp_pair[2]
 
 \t# 3. Experience (2x Curve) Bar — Emerald
@@ -1410,35 +1409,6 @@ func _build_hero_tab(parent: VBoxContainer) -> void:
 \tb_max.pressed.connect(func(): GameEngine.active_speed = GameEngine.get_unlocked_max_speed(); _update_live_hero_metrics())
 \tspd_row.add_child(b_max)
 
-\t# Quick Navigation Shortcuts (inside this SAME window!)
-\tvar quick_card := _make_card(COL_PANEL, COL_BORDER, 14)
-\tright.add_child(quick_card)
-\tvar qbox := VBoxContainer.new()
-\tqbox.add_theme_constant_override("separation", 8)
-\tquick_card.add_child(qbox)
-\tqbox.add_child(_make_label("Quick Actions", 13, COL_TEXT, true))
-
-\tvar qrow := HBoxContainer.new()
-\tqrow.add_theme_constant_override("separation", 8)
-\tqbox.add_child(qrow)
-
-\tvar go_armory := Button.new(); go_armory.text = "Armory & Forge"
-\tgo_armory.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-\t_style_button(go_armory, COL_CARD_ACTIVE, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.55), COL_GOLD_HI, 12, 5)
-\tgo_armory.pressed.connect(func(): _switch_tab("armory"))
-\tqrow.add_child(go_armory)
-
-\tvar go_skills := Button.new(); go_skills.text = "Constellation Web (%d SP)" % GameEngine.skill_points
-\tgo_skills.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-\t_style_button(go_skills, COL_CARD_ACTIVE, Color(COL_SKY.r, COL_SKY.g, COL_SKY.b, 0.50), COL_SKY_TXT, 12, 5)
-\tgo_skills.pressed.connect(func(): _switch_tab("skills"))
-\tqrow.add_child(go_skills)
-
-\tvar go_disp := Button.new(); go_disp.text = "Display & Monitor Settings"
-\t_style_button(go_disp, COL_CARD, COL_BORDER, COL_TEXT_SUB, 12, 5)
-\tgo_disp.pressed.connect(func(): _switch_tab("settings"))
-\tqbox.add_child(go_disp)
-
 \t_update_live_hero_metrics()
 
 func _update_live_hero_metrics() -> void:
@@ -1469,10 +1439,10 @@ func _update_live_hero_metrics() -> void:
 \t_hp_bar.value = hp_r * 100.0
 \t_hp_val_lbl.text = "%s / %s" % [BigNumber.fmt(GameEngine.hero_hp), BigNumber.fmt(GameEngine.hero_max_hp)]
 
-\t# Mana Wave
+\t# Arcane Smite Mana Bar
 \tvar mp_r := clampf(GameEngine.hero_mana / maxf(1.0, GameEngine.hero_max_mana), 0.0, 1.0)
 \t_mp_bar.value = mp_r * 100.0
-\t_mp_title_lbl.text = "Mana Wave (%.1fx · %d%%/pierce)" % [GameEngine.get_special_wave_multiplier(), int(round(GameEngine.get_wave_retention() * 100.0))]
+\t_mp_title_lbl.text = "Arcane Smite (%.1fx Single Target)" % GameEngine.get_special_smite_multiplier()
 \t_mp_val_lbl.text = "%d / %d (%.1f/s)" % [int(floor(GameEngine.hero_mana)), int(round(GameEngine.hero_max_mana)), GameEngine.mana_regen_per_sec]
 
 \t# Experience (2x Curve)
@@ -1501,7 +1471,7 @@ func _update_live_hero_metrics() -> void:
 \t\t_stat_desc_labels["dex"].text = "Swing %.2f/s · Crit %d%% (%s)" % [GameEngine.get_attack_speed(), cc_pct, tier_tag]
 \tif _stat_val_labels.has("mna"):
 \t\t_stat_val_labels["mna"].text = str(GameEngine.mna_stat)
-\t\t_stat_desc_labels["mna"].text = "Wave DMG: %s (%.1f MP/s)" % [BigNumber.fmt(GameEngine.get_special_wave_damage()), GameEngine.mana_regen_per_sec]
+\t\t_stat_desc_labels["mna"].text = "Smite DMG: %s (%.1f MP/s)" % [BigNumber.fmt(GameEngine.get_special_smite_damage()), GameEngine.mana_regen_per_sec]
 
 \tvar add_amt := GameEngine.stat_points if _buy_mult < 0 else mini(GameEngine.stat_points, _buy_mult)
 \tfor sk in _stat_add_btns.keys():
@@ -1952,19 +1922,6 @@ func _build_skills_tab(parent: VBoxContainer) -> void:
 \t_skill_sub_lbl = _make_label("", 11, COL_GOLD_HI)
 \ttitle_v.add_child(_skill_sub_lbl)
 
-\t_skill_sp_btns.clear()
-\tfor qty in [1, 5, 10]:
-\t\tvar q: int = qty
-\t\tvar b := Button.new()
-\t\t_style_button(b, COL_GOLD, COL_GOLD, COL_BG, 10, 5)
-\t\tb.pressed.connect(func():
-\t\t\tGameEngine.buy_skill_points(q)
-\t\t\t_apply_biome_chrome()
-\t\t\t_refresh_skills_ui()
-\t\t)
-\t\ttop_row.add_child(b)
-\t\t_skill_sp_btns.append([q, b])
-
 \t_skill_respec_btn = Button.new()
 \t_skill_respec_btn.text = "Full Respec"
 \t_style_button(_skill_respec_btn, COL_CARD, Color(COL_ROSE.r, COL_ROSE.g, COL_ROSE.b, 0.5), COL_ROSE_TXT, 10, 5)
@@ -2122,15 +2079,11 @@ func _refresh_skills_ui() -> void:
 \t\tvar apex_tag := ("  ·  Apex Lv.%d" % apex_lv) if apex_lv > 0 else ""
 \t\t_skill_title_lbl.text = "Constellation Skill Web  (%d / %d Unlocked%s)" % [base_un, SkillTreeData.BASE_SKILL_COUNT, apex_tag]
 \tif _skill_sub_lbl and is_instance_valid(_skill_sub_lbl):
-\t\t_skill_sub_lbl.text = "Skill Points: %d  ·  Astral Shards: %s  ·  Persists across all Ascensions" % [GameEngine.skill_points, BigNumber.fmt(GameEngine.astral_shards)]
-
-\tfor entry in _skill_sp_btns:
-\t\tvar q: int = entry[0]
-\t\tvar b: Button = entry[1]
-\t\tif b and is_instance_valid(b):
-\t\t\tvar cost := GameEngine.get_skill_point_bulk_cost(q)
-\t\t\tb.text = "+%d SP (%s)" % [q, BigNumber.fmt(cost)]
-\t\t\tb.disabled = not BigNumber.gte(GameEngine.astral_shards, cost)
+\t\tvar pend_sp := GameEngine.get_pending_ascension_sp()
+\t\tvar best_s := GameEngine.best_ascended_stage
+\t\tvar rec_str := ("Stage %d" % best_s) if best_s > 0 else "None yet"
+\t\tvar sp_hint := ("Next Ascension: +%d SP (New Record!)" % pend_sp) if pend_sp > 0 else ("Push past Stage %d & Ascend for new SP" % maxi(4, best_s))
+\t\t_skill_sub_lbl.text = "Available SP: %d  ·  Best Ascended: %s  ·  %s" % [GameEngine.skill_points, rec_str, sp_hint]
 
 \tif _skill_respec_btn and is_instance_valid(_skill_respec_btn):
 \t\t_skill_respec_btn.disabled = (base_un + maxi(0, GameEngine.apex_skill_sp_levels) == 0)
@@ -2231,24 +2184,30 @@ func _update_skill_inspector(node_id: String) -> void:
 # ==============================================================================
 func _build_ascension_tab(parent: VBoxContainer) -> void:
 \tvar pending := GameEngine.get_pending_astral_shards()
+\tvar pending_sp := GameEngine.get_pending_ascension_sp()
 \tvar can_asc := GameEngine.can_ascend()
 \tvar waystone_lv := int(GameEngine.relics.get("stage_momentum", 0))
 \tvar pred_start := GameEngine.compute_power_scaled_start_stage(waystone_lv, GameEngine.highest_stage) if GameEngine.safe_start_enabled else 1
 
-\t# Banner Card
-\tvar banner := _make_card(COL_PANEL, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.40), 14)
+\t# Ceremonial Astral Ascension Altar
+\tvar banner := _make_card(Color("#131522"), Color(COL_GOLD_HI.r, COL_GOLD_HI.g, COL_GOLD_HI.b, 0.55), 16)
 \tparent.add_child(banner)
+\tvar bv := VBoxContainer.new()
+\tbv.add_theme_constant_override("separation", 12)
+\tbanner.add_child(bv)
+
 \tvar brow := HBoxContainer.new()
 \tbrow.add_theme_constant_override("separation", 12)
-\tbanner.add_child(brow)
+\tbv.add_child(brow)
 
 \tvar bleft := VBoxContainer.new()
 \tbleft.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 \tbleft.add_theme_constant_override("separation", 4)
 \tbrow.add_child(bleft)
-\tbleft.add_child(_make_label("Astral Ascension  ·  %d Relics" % GameEngine.RELIC_DEFS.size(), 15, COL_TEXT, true))
-\tbleft.add_child(_make_label("Shards: %s  ·  Pending: +%s  ·  Next Start: Stage %d  ·  Ascensions: %d" % [
-\t\tBigNumber.fmt(GameEngine.astral_shards), BigNumber.fmt(pending), pred_start, GameEngine.ascensions
+\tbleft.add_child(_make_label("Astral Ascension  ·  %d Relics" % GameEngine.RELIC_DEFS.size(), 16, COL_TEXT, true))
+\tvar best_str := ("Stage %d" % GameEngine.best_ascended_stage) if GameEngine.best_ascended_stage > 0 else "None"
+\tbleft.add_child(_make_label("Vault: %s Shards  ·  Best Ascended: %s  ·  Next Start: Stage %d  ·  Ascensions: %d" % [
+\t\tBigNumber.fmt(GameEngine.astral_shards), best_str, pred_start, GameEngine.ascensions
 \t], 11, COL_GOLD_HI))
 
 \tvar safe_btn := Button.new()
@@ -2261,26 +2220,58 @@ func _build_ascension_tab(parent: VBoxContainer) -> void:
 \t)
 \tbrow.add_child(safe_btn)
 
+\t# Large Majestic Centerpiece Ascend Button
 \tif not _confirm_ascend:
 \t\tvar asc_b := Button.new()
-\t\tasc_b.text = ("Ascend (+%s Shards)" % BigNumber.fmt(pending)) if can_asc else ("Reach Stage 5" if float(pending["m"]) <= 0.0 else "Clear 1 Stage First")
+\t\tasc_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+\t\tasc_b.custom_minimum_size = Vector2(0, 72)
 \t\tasc_b.disabled = not can_asc
-\t\t_style_button(asc_b, COL_GOLD, COL_GOLD, COL_BG, 12, 5)
+\t\tif can_asc:
+\t\t\tvar sp_tag := ("  ·  +%d SKILL POINTS (NEW RECORD!)" % pending_sp) if pending_sp > 0 else ("  ·  0 New SP (Beat Stage %d)" % GameEngine.best_ascended_stage)
+\t\t\tasc_b.text = "✦   ASCEND THE REALM   ✦\\n+%s Astral Shards%s" % [BigNumber.fmt(pending), sp_tag]
+\t\t\tvar sb := StyleBoxFlat.new()
+\t\t\tsb.bg_color = Color("#D99B26")
+\t\t\tsb.border_color = Color("#FEF08A")
+\t\t\tsb.set_border_width_all(2)
+\t\t\tsb.set_corner_radius_all(8)
+\t\t\tsb.shadow_color = Color(0.95, 0.72, 0.28, 0.40)
+\t\t\tsb.shadow_size = 10
+\t\t\tsb.content_margin_top = 10; sb.content_margin_bottom = 10
+\t\t\tvar sb_h := sb.duplicate()
+\t\t\tsb_h.bg_color = Color("#F0B849")
+\t\t\tsb_h.shadow_size = 14
+\t\t\tasc_b.add_theme_stylebox_override("normal", sb)
+\t\t\tasc_b.add_theme_stylebox_override("hover", sb_h)
+\t\t\tasc_b.add_theme_stylebox_override("pressed", sb)
+\t\t\tasc_b.add_theme_color_override("font_color", Color("#090C11"))
+\t\t\tasc_b.add_theme_color_override("font_hover_color", Color("#090C11"))
+\t\t\tasc_b.add_theme_font_size_override("font_size", 16)
+\t\telse:
+\t\t\tasc_b.text = ("REACH STAGE 5 TO ASCEND\\nUnlock Astral Shards & First +5 Skill Points at Stage 5" if float(pending["m"]) <= 0.0 else "CLEAR 1 STAGE TO ASCEND\\nClear Stage %d to unlock +%s Shards" % [GameEngine.stage, BigNumber.fmt(pending)])
+\t\t\t_style_button(asc_b, Color("#151A26"), Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.30), COL_TEXT_MUTED, 14, 8)
 \t\tasc_b.pressed.connect(func(): _confirm_ascend = true; _rebuild_tab_body())
-\t\tbrow.add_child(asc_b)
+\t\tbv.add_child(asc_b)
 \telse:
-\t\tvar yes_b := Button.new(); yes_b.text = "Confirm Ascension"
-\t\t_style_button(yes_b, COL_ROSE, COL_ROSE, COL_TEXT, 12, 5)
+\t\tvar crow := HBoxContainer.new()
+\t\tcrow.add_theme_constant_override("separation", 10)
+\t\tbv.add_child(crow)
+\t\tvar yes_b := Button.new()
+\t\tvar sp_confirm := (" & +%d SP" % pending_sp) if pending_sp > 0 else ""
+\t\tyes_b.text = "✦  CONFIRM ASCENSION — CLAIM +%s SHARDS%s  ✦" % [BigNumber.fmt(pending), sp_confirm]
+\t\tyes_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+\t\tyes_b.custom_minimum_size = Vector2(0, 56)
+\t\t_style_button(yes_b, Color("#F0B849"), Color("#FEF08A"), Color("#090C11"), 15, 7)
 \t\tyes_b.pressed.connect(func():
 \t\t\tGameEngine.ascend()
 \t\t\t_confirm_ascend = false
 \t\t\t_rebuild_tab_body()
 \t\t)
-\t\tbrow.add_child(yes_b)
+\t\tcrow.add_child(yes_b)
 \t\tvar no_b := Button.new(); no_b.text = "Cancel"
-\t\t_style_button(no_b, COL_CARD, COL_BORDER, COL_TEXT_MUTED, 11, 5)
+\t\tno_b.custom_minimum_size = Vector2(110, 56)
+\t\t_style_button(no_b, COL_CARD, COL_BORDER, COL_TEXT_SUB, 13, 7)
 \t\tno_b.pressed.connect(func(): _confirm_ascend = false; _rebuild_tab_body())
-\t\tbrow.add_child(no_b)
+\t\tcrow.add_child(no_b)
 
 \t# Category Filter
 \tvar frow := HBoxContainer.new()

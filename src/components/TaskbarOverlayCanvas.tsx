@@ -12,7 +12,7 @@ import {
   drawBiomeGroundAndProps,
   drawHeroKnight,
   drawLootChest,
-  drawManaSpecialWave,
+  drawManaSmiteEffect,
   drawPixelEnemy,
   drawProjectile,
 } from '../game/pixelSpriteEngine';
@@ -197,16 +197,19 @@ export const TaskbarOverlayCanvas: React.FC<TaskbarOverlayCanvasProps> = ({
             swordLv
           );
 
-          // 6. Auto-Firing Sword-Element Mana Special Waves (visibly attenuate as they pierce)
-          for (const wave of st.manaWaves) {
-            drawManaSpecialWave(
+          // 6. Single-Target Arcane Smite VFX (Knight Blade Trail + Sword-Aura Thunderbolt + Enemy Blast)
+          for (const smite of st.smiteEffects) {
+            const progress = 1 - Math.max(0, smite.life / Math.max(0.01, smite.maxLife));
+            drawManaSmiteEffect(
               ctx,
-              wave.x,
+              smite.heroX,
+              smite.targetX,
+              groundY - smite.impactYOffset,
               groundY,
-              wave.primaryColor,
-              wave.secondaryColor,
-              st.time,
-              wave.currentPowerRatio
+              smite.primaryColor,
+              smite.secondaryColor,
+              progress,
+              smite.seed
             );
           }
 

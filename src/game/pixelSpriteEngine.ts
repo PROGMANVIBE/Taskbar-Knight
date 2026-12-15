@@ -819,51 +819,192 @@ export function drawHeroKnight(
 }
 
 // ============================================================================
-// PIERCING SWORD-ELEMENT MANA SPECIAL ENERGY WAVE
+// SINGLE-TARGET ARCANE SMITE VFX: BLADE TRAIL + SWORD-AURA THUNDERBOLT + BLAST
 // ============================================================================
 
-export function drawManaSpecialWave(
+export function drawManaSmiteEffect(
   ctx: CanvasRenderingContext2D,
-  x: number,
+  heroX: number,
+  targetX: number,
+  impactY: number,
   groundY: number,
   primaryColor: string,
   secondaryColor: string,
-  time: number,
-  powerRatio = 1
+  progress: number, // 0.0 (start) -> 1.0 (end)
+  seed: number
 ) {
-  const clamped = Math.max(0.05, Math.min(1, powerRatio));
-  const scaleY = 0.46 + 0.54 * clamped;
-  const scaleX = 0.65 + 0.35 * clamped;
-  const alphaBoost = 0.32 + 0.68 * clamped;
-
+  const p = Math.max(0, Math.min(1, progress));
   ctx.save();
-  ctx.translate(Math.floor(x), Math.floor(groundY - 22));
-  ctx.scale(scaleX, scaleY);
 
-  // Outer energy glow trail
-  ctx.globalAlpha = 0.32 * alphaBoost;
-  px(ctx, -26, -16, 26, 32, primaryColor);
-  ctx.globalAlpha = 0.65 * alphaBoost;
-  px(ctx, -14, -18, 14, 36, secondaryColor);
+  // 1. KNIGHT BLADE TRAIL (Sweeping luminous slash arc right on the attack, p: 0.0 -> 0.58)
+  if (p < 0.58) {
+    const slashAlpha = Math.max(0, 1 - p / 0.58);
+    const sx = Math.floor(heroX + 16);
+    const sy = Math.floor(groundY - 19);
+    ctx.save();
+    ctx.translate(sx, sy);
 
-  // Sweeping Crescent Blade Wave (pixelated arc)
-  ctx.globalAlpha = alphaBoost;
-  px(ctx, -6, -20, 6, 4, primaryColor);
-  px(ctx, -2, -16, 7, 5, primaryColor);
-  px(ctx, 2, -11, 8, 22, primaryColor);
-  px(ctx, -2, 11, 7, 5, primaryColor);
-  px(ctx, -6, 16, 6, 4, primaryColor);
+    // Outer wide sword-aura slash arc
+    ctx.globalAlpha = 0.52 * slashAlpha;
+    px(ctx, -4, -18, 12, 4, primaryColor);
+    px(ctx, 4, -14, 12, 5, primaryColor);
+    px(ctx, 9, -9, 11, 16, primaryColor);
+    px(ctx, 3, 7, 11, 5, primaryColor);
+    px(ctx, -4, 11, 10, 4, primaryColor);
 
-  // White-hot leading edge
-  px(ctx, 6, -11, 4, 22, '#FFFFFF');
-  px(ctx, 2, -16, 4, 5, '#FFFFFF');
-  px(ctx, 2, 11, 4, 5, '#FFFFFF');
+    // Mid-tone secondary crescent edge
+    ctx.globalAlpha = 0.82 * slashAlpha;
+    px(ctx, 2, -16, 8, 3, secondaryColor);
+    px(ctx, 8, -12, 8, 5, secondaryColor);
+    px(ctx, 12, -7, 7, 13, secondaryColor);
+    px(ctx, 7, 6, 8, 4, secondaryColor);
+    px(ctx, 1, 10, 7, 3, secondaryColor);
 
-  // Trailing arcane sparks
-  for (let i = 0; i < 6; i++) {
-    const sx = -10 - ((i * 7 + Math.floor(time * 40)) % 24);
-    const sy = -14 + ((i * 9) % 28);
-    px(ctx, sx, sy, 2, 2, i % 2 === 0 ? '#FFFFFF' : secondaryColor);
+    // Crisp white-hot leading steel glint
+    ctx.globalAlpha = 0.95 * slashAlpha;
+    px(ctx, 11, -11, 4, 4, '#FFFFFF');
+    px(ctx, 15, -7, 4, 12, '#FFFFFF');
+    px(ctx, 10, 5, 4, 4, '#FFFFFF');
+
+    ctx.restore();
+  }
+
+  // 2. RAINING THUNDERBOLT FROM SKY TO ENEMY (colored to equipped sword aura, p: 0.0 -> 0.68)
+  if (p < 0.68) {
+    const boltPhase = p / 0.68;
+    // Fast strike-down over first 14%, then bright crackle & fade
+    const strikeReach = Math.min(1, p / 0.11);
+    const boltAlpha = boltPhase < 0.25 ? 1 : Math.max(0, 1 - (boltPhase - 0.25) / 0.75);
+    const flicker = Math.sin(p * 75 + seed * 3) > -0.45 ? 1 : 0.62;
+
+    const topY = 0;
+    const endY = topY + (impactY - topY) * strikeReach;
+    const segments = 9;
+    const pts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const py = topY + (endY - topY) * t;
+      const jitterScale = i === 0 ? 3 : i === segments ? 0 : 12;
+      const hash = Math.sin(seed * 19.37 + i * 7.13 + Math.floor(p * 18) * 2.1);
+      const pxPos = targetX + Math.round(hash * jitterScale);
+      pts.push({ x: pxPos, y: py });
+    }
+
+    // Sky-entry storm flash at top of overlay
+    ctx.globalAlpha = 0.55 * boltAlpha * flicker;
+    px(ctx, Math.floor(targetX - 18), 0, 36, 5, primaryColor);
+    ctx.globalAlpha = 0.75 * boltAlpha * flicker;
+    px(ctx, Math.floor(targetX - 9), 0, 18, 3, secondaryColor);
+
+    // Draw pixelated jagged bolt segments (outer glow -> aura body -> white core)
+    const drawBoltPath = (width: number, color: string, alpha: number) => {
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'square';
+      ctx.lineJoin = 'miter';
+      ctx.beginPath();
+      pts.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.y);
+        else ctx.lineTo(pt.x, pt.y);
+      });
+      ctx.stroke();
+    };
+
+    drawBoltPath(11, primaryColor, 0.32 * boltAlpha * flicker);
+    drawBoltPath(6, primaryColor, 0.85 * boltAlpha * flicker);
+    drawBoltPath(3.5, secondaryColor, 0.95 * boltAlpha * flicker);
+    drawBoltPath(1.8, '#FFFFFF', 0.98 * boltAlpha * flicker);
+
+    // Jagged lightning forks branching from mid-bolt
+    if (strikeReach > 0.65) {
+      for (let f = 0; f < 2; f++) {
+        const originIdx = f === 0 ? 3 : 6;
+        const origin = pts[originIdx];
+        if (!origin) continue;
+        const dir = f === 0 ? -1 : 1;
+        const midX = origin.x + dir * (10 + (Math.abs(Math.sin(seed + f * 5)) * 7));
+        const midY = origin.y + 10;
+        const tipX = midX + dir * 8;
+        const tipY = midY + 11;
+
+        ctx.globalAlpha = 0.72 * boltAlpha * flicker;
+        ctx.strokeStyle = primaryColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(origin.x, origin.y);
+        ctx.lineTo(midX, midY);
+        ctx.lineTo(tipX, tipY);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.9 * boltAlpha * flicker;
+        ctx.strokeStyle = secondaryColor;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(origin.x, origin.y);
+        ctx.lineTo(midX, midY);
+        ctx.lineTo(tipX, tipY);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // 3. ENEMY BLAST ANIMATION (Impact flash, expanding shockwave ring & flying pixel sparks)
+  if (p >= 0.05) {
+    const bp = Math.min(1, (p - 0.05) / 0.95);
+    const blastAlpha = Math.max(0, 1 - bp);
+    const ix = Math.floor(targetX);
+    const iy = Math.floor(impactY);
+
+    // Core impact flash burst (strongest right on touchdown)
+    if (bp < 0.42) {
+      const flashA = 1 - bp / 0.42;
+      const coreR = Math.round(12 + bp * 26);
+      ctx.globalAlpha = 0.55 * flashA;
+      px(ctx, ix - coreR, iy - coreR, coreR * 2, coreR * 2, primaryColor);
+      const innerR = Math.max(3, Math.round(coreR * 0.58));
+      ctx.globalAlpha = 0.85 * flashA;
+      px(ctx, ix - innerR, iy - innerR, innerR * 2, innerR * 2, secondaryColor);
+      const whiteR = Math.max(2, Math.round(coreR * 0.34));
+      ctx.globalAlpha = 0.96 * flashA;
+      px(ctx, ix - whiteR, iy - whiteR, whiteR * 2, whiteR * 2, '#FFFFFF');
+    }
+
+    // Expanding octagonal/circular shockwave blast ring
+    const ringR = 8 + bp * 32;
+    ctx.globalAlpha = 0.78 * blastAlpha;
+    ctx.strokeStyle = primaryColor;
+    ctx.lineWidth = Math.max(1.5, 4.5 * (1 - bp * 0.65));
+    ctx.beginPath();
+    ctx.arc(ix, iy, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.92 * blastAlpha;
+    ctx.strokeStyle = secondaryColor;
+    ctx.lineWidth = Math.max(1, 2.2 * (1 - bp * 0.5));
+    ctx.beginPath();
+    ctx.arc(ix, iy, ringR * 0.82, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Ground scorch shockwave along the turf beneath the blasted enemy
+    const waveW = Math.round(16 + bp * 44);
+    ctx.globalAlpha = 0.65 * blastAlpha;
+    px(ctx, ix - Math.floor(waveW / 2), Math.floor(groundY - 3), waveW, 4, primaryColor);
+    ctx.globalAlpha = 0.85 * blastAlpha;
+    px(ctx, ix - Math.floor(waveW / 3), Math.floor(groundY - 2), Math.floor((waveW * 2) / 3), 2, '#FFFFFF');
+
+    // Outward bursting pixel blast sparks & lightning debris
+    for (let s = 0; s < 10; s++) {
+      const ang = (s / 10) * Math.PI * 2 + (seed % 7) * 0.31;
+      const spd = 16 + ((s * 13 + Math.floor(seed * 11)) % 22);
+      const dist = 5 + bp * spd;
+      const sx = Math.round(ix + Math.cos(ang) * dist);
+      const sy = Math.round(iy + Math.sin(ang) * dist * 0.8 - bp * 10);
+      const sz = s % 3 === 0 ? 3 : 2;
+      ctx.globalAlpha = Math.min(1, blastAlpha * 1.2);
+      const col = s % 3 === 0 ? '#FFFFFF' : s % 2 === 0 ? secondaryColor : primaryColor;
+      px(ctx, sx - 1, sy - 1, sz, sz, col);
+    }
   }
 
   ctx.restore();

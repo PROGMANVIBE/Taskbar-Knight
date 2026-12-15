@@ -59,10 +59,18 @@ class SoundFxEngine {
     }
   }
 
+  playSmite() {
+    // 1. High metallic blade-trail slash
+    this.playTone(680, 0.08, 'sawtooth', 0.045, 290, 0);
+    // 2. Crackling descending thunderbolt strike
+    this.playTone(1380, 0.11, 'square', 0.055, 220, 0.02);
+    this.playTone(980, 0.14, 'sawtooth', 0.045, 160, 0.05);
+    // 3. Impact blast rumble on the enemy
+    this.playTone(145, 0.24, 'triangle', 0.07, 46, 0.04);
+  }
+
   playSpecialWave() {
-    this.playTone(330, 0.18, 'sawtooth', 0.055, 880, 0);
-    this.playTone(660, 0.22, 'triangle', 0.06, 1320, 0.05);
-    this.playTone(440, 0.25, 'sine', 0.05, 220, 0.1);
+    this.playSmite();
   }
 
   playForge() {

@@ -39,8 +39,8 @@ import {
   getCritTierVisual,
   getEnemiesForStage,
   getGiganticBossForStage,
+  getPendingAscensionSkillPoints,
   getRelicBulkCostBn,
-  getSkillPointBulkCostBn,
   getSwordDamageMultiplier,
   GiganticBossDef,
   MAX_FORGE_LEVEL,
@@ -99,16 +99,17 @@ export interface ActiveProjectile {
   type: NonNullable<EnemyDef['projectileType']>;
 }
 
-export interface ActiveManaWave {
+export interface ActiveSmiteEffect {
   uid: number;
-  x: number;
-  vx: number;
-  damage: BigNum;
-  critTier: number;
+  heroX: number;
+  targetX: number;
+  impactYOffset: number; // Height above groundY for thunderbolt impact & blast center
   primaryColor: string;
   secondaryColor: string;
-  hitEnemyUids: number[];
-  currentPowerRatio: number; // Halves (x0.5 base) per enemy pierced
+  life: number;
+  maxLife: number;
+  seed: number;
+  isEcho: boolean;
 }
 
 export interface ActiveChest {
@@ -158,11 +159,10 @@ export interface DerivedStats {
   maxMana: number;
   manaRegenPerSec: number;
   manaOnHit: number;
-  specialWaveMultiplier: number;
-  specialWaveDamage: BigNum;
+  specialSmiteMultiplier: number;
+  specialSmiteDamage: BigNum;
   specialEchoChance: number;
   specialCritBonus: number;
-  waveRetentionRatio: number; // Base 0.50 (halves per enemy pierced) + Arcanist bonus
   flatArmor: number;
   damageReduction: number;
   thornsPct: number;
@@ -223,6 +223,7 @@ export interface GameSnapshot {
   // Stage & run state
   stage: number;
   highestStage: number;
+  bestAscendedStage: number; // All-time highest stage ever Ascended from (gates earning new SP)
   runStartStage: number; // Stage this Ascension run started on (guards against zero-clear Ascension spam)
   lockStage: boolean;
   autoAllocateStats: boolean;
@@ -270,7 +271,7 @@ export interface LiveSimulationState {
   stageXpEarned: BigNum;
   enemies: ActiveEnemy[];
   projectiles: ActiveProjectile[];
-  manaWaves: ActiveManaWave[];
+  smiteEffects: ActiveSmiteEffect[];
   chests: ActiveChest[];
   floatingTexts: FloatingText[];
   lastClearRecord: StageClearRecord | null;
@@ -581,14 +582,13 @@ export function computeDerivedStats(
   let shardYieldPct = 0;
   let doubleXpChance = 0;
 
-  // Mana & Special Wave accumulators
+  // Mana & Single-Target Arcane Smite accumulators
   let maxManaPct = r('arcane_wellspring') * 0.3;
   let manaRegenPct = r('arcane_wellspring') * 0.25;
   let manaOnHit = r('aether_siphon') * 4;
-  let specialDamagePct = r('overload_wave') * 0.3;
+  let specialDamagePct = r('overload_wave') * 0.22;
   let specialEchoChance = r('cosmic_echo') * 0.07;
   let specialCritBonus = 0;
-  let waveRetentionBonus = 0;
 
   let hasImmortalBastion = false;
   let hasCataclysmicRampage = false;
@@ -628,7 +628,6 @@ export function computeDerivedStats(
     if (e.specialDamagePct) specialDamagePct += e.specialDamagePct;
     if (e.specialEchoChance) specialEchoChance += e.specialEchoChance;
     if (e.specialCritBonus) specialCritBonus += e.specialCritBonus;
-    if (e.waveRetentionBonus) waveRetentionBonus += e.waveRetentionBonus;
     if (e.ultimateId === 'immortal_bastion') hasImmortalBastion = true;
     if (e.ultimateId === 'cataclysmic_rampage') hasCataclysmicRampage = true;
     if (e.ultimateId === 'midas_singularity') hasMidasSingularity = true;
@@ -643,7 +642,7 @@ export function computeDerivedStats(
     attackSpeedPct += apexLv * 0.06;
     maxManaPct += apexLv * 0.18;
     manaRegenPct += apexLv * 0.18;
-    specialDamagePct += apexLv * 0.22;
+    specialDamagePct += apexLv * 0.18;
     flatArmor += apexLv * 25;
     shieldPctMaxHp += apexLv * 0.05;
     lootLuckBonus += apexLv * 0.1;
@@ -676,15 +675,16 @@ export function computeDerivedStats(
   const regenBaseRate = 0.038 + snap.vit * 0.0016;
   const regenPerSec = bnMulNum(maxHp, regenBaseRate * safeRegenMult);
 
-  // Mana Core Stat Calculations (chunks enemies meaningfully without one-shotting at Level 1)
+  // Mana Core Stat Calculations (Balanced Single-Target Arcane Smite — logarithmic scaling prevents runaway 1-shots)
   const maxMana = Math.round(
     (50 + snap.mna * 12 + Math.pow(snap.mna, 1.12) * 1.5) * Math.max(0.25, 1 + maxManaPct)
   );
   const manaRegenPerSec = (3.8 + snap.mna * 0.55) * Math.max(0.25, 1 + manaRegenPct);
-  const specialWaveMultiplier =
-    (1.6 + Math.max(0, maxMana - 50) * 0.012) * Math.max(0.25, 1 + specialDamagePct);
-  const specialWaveDamage = bnMulNum(damage, specialWaveMultiplier);
-  const waveRetentionRatio = Math.min(0.75, 0.5 + waveRetentionBonus);
+  const manaExcess = Math.max(0, maxMana - 50);
+  const manaScaleBonus = Math.log2(1 + manaExcess / 45) * 0.45;
+  const smitePctBonus = Math.log2(1 + Math.max(0, specialDamagePct) * 0.85) * 0.95;
+  const specialSmiteMultiplier = Math.max(1.25, (1.65 + manaScaleBonus) * (1 + smitePctBonus));
+  const specialSmiteDamage = bnMulNum(damage, specialSmiteMultiplier);
 
   // Raised cap to 30/s so infinite Swiftness Aura scales meaningfully into deep late game
   const attackSpeed = Math.min(30.0, (0.85 + snap.dex * 0.03) * safeAspdMult);
@@ -698,20 +698,20 @@ export function computeDerivedStats(
   const xpMultiplierBn = bnMulNum(scholarBn, Math.max(0.25, 1 + xpPct));
   const shardMultiplierBn = bnMulNum(harvestBn, Math.max(0.25, 1 + shardYieldPct));
 
-  // Expected DPS includes BigNum multi-tier Over-Crit scaling + auto-firing Mana Special Waves
+  // Expected DPS includes BigNum multi-tier Over-Crit scaling + single-target Arcane Smites
   const expectedCritBn = getExpectedCritMultiplierBn(uncappedCrit, critDamage);
   const expectedElemBonus =
     1 + Math.min(0.9, fireProcPct) * 0.6 + Math.min(0.9, lightningProcPct) * 0.75;
   const physicalDps = bnMulNum(bnMul(damage, expectedCritBn), attackSpeed * expectedElemBonus);
 
-  const waveCritExpectedBn = getExpectedCritMultiplierBn(
+  const smiteCritExpectedBn = getExpectedCritMultiplierBn(
     uncappedCrit + specialCritBonus + (hasAstralSupernova ? 1 : 0),
     critDamage
   );
   const effectiveManaPerSec = manaRegenPerSec + manaOnHit * attackSpeed;
   const castsPerSec = effectiveManaPerSec / Math.max(10, maxMana);
   const specialDps = bnMulNum(
-    bnMul(specialWaveDamage, waveCritExpectedBn),
+    bnMul(specialSmiteDamage, smiteCritExpectedBn),
     castsPerSec * (1 + Math.min(0.85, specialEchoChance))
   );
   const dpsEstimate = bnAdd(physicalDps, specialDps);
@@ -723,11 +723,10 @@ export function computeDerivedStats(
     maxMana,
     manaRegenPerSec,
     manaOnHit,
-    specialWaveMultiplier,
-    specialWaveDamage,
+    specialSmiteMultiplier,
+    specialSmiteDamage,
     specialEchoChance: Math.min(0.85, specialEchoChance),
     specialCritBonus,
-    waveRetentionRatio,
     flatArmor: Math.max(0, flatArmor),
     damageReduction: clampedDR,
     thornsPct: Math.max(0, thornsPct),
@@ -770,7 +769,7 @@ export function createDefaultSnapshot(): GameSnapshot {
     level: 1,
     xp: bnFromNumber(0),
     statPoints: 4,
-    skillPoints: 1, // 1 starter point for Knight Awakening; all further points bought with Astral Shards
+    skillPoints: 1, // 1 starter point for Knight Awakening; earn more by Ascending past your previous record stage
     skillPointsPurchased: 0,
     str: 2,
     vit: 2,
@@ -786,6 +785,7 @@ export function createDefaultSnapshot(): GameSnapshot {
     apexSkillSpLevels: 0,
     stage: 1,
     highestStage: 1,
+    bestAscendedStage: 0,
     runStartStage: 1,
     lockStage: false,
     autoAllocateStats: false,
@@ -842,7 +842,7 @@ export class TaskbarKnightEngine {
       stageXpEarned: bnFromNumber(0),
       enemies: [],
       projectiles: [],
-      manaWaves: [],
+      smiteEffects: [],
       chests: [],
       floatingTexts: [],
       lastClearRecord: null,
@@ -917,8 +917,9 @@ export class TaskbarKnightEngine {
     for (const proj of this.state.projectiles) {
       proj.x = Math.max(0, Math.min(w, proj.x * scale));
     }
-    for (const wave of this.state.manaWaves) {
-      wave.x = Math.max(0, Math.min(w + 20, wave.x * scale));
+    for (const smite of this.state.smiteEffects) {
+      smite.heroX = Math.max(16, Math.min(w - 28, smite.heroX * scale));
+      smite.targetX = Math.max(48, Math.min(w - 28, smite.targetX * scale));
     }
     this.recalculateStats(true);
   }
@@ -933,7 +934,7 @@ export class TaskbarKnightEngine {
 
     this.state.enemies = [];
     this.state.projectiles = [];
-    this.state.manaWaves = [];
+    this.state.smiteEffects = [];
     this.state.chests = [];
     this.state.heroX = 16;
     this.state.stageElapsedSeconds = 0;
@@ -1114,7 +1115,7 @@ export class TaskbarKnightEngine {
         st.heroAnim = 'walk';
         st.furyStacks = 0;
         st.projectiles = [];
-        st.manaWaves = [];
+        st.smiteEffects = [];
         for (const e of st.enemies) {
           if (!e.dead) e.hp = { ...e.maxHp };
         }
@@ -1123,22 +1124,40 @@ export class TaskbarKnightEngine {
       return;
     }
 
-    // Passive Mana Regeneration & Auto-Firing Sword-Wave Special Attack (within close combat engagement range)
-    st.heroMana = Math.min(d.maxMana, st.heroMana + d.manaRegenPerSec * dt);
-    const hasEnemyInWaveRange = st.enemies.some((e) => {
-      if (e.dead) return false;
-      const dist = e.x - st.heroX;
-      return dist > 0 && dist <= 220;
-    });
-    if (st.heroMana >= d.maxMana && hasEnemyInWaveRange) {
-      this.fireManaSpecialWave(false);
+    // Advance active Arcane Smite VFX (blade trail + raining thunderbolt + enemy blast)
+    for (let i = st.smiteEffects.length - 1; i >= 0; i--) {
+      const sm = st.smiteEffects[i];
+      sm.life -= dt;
+      if (sm.life <= 0) {
+        st.smiteEffects.splice(i, 1);
+      }
     }
 
-    // Queued Echo Special Wave
+    // Passive Mana Regeneration & Single-Target Melee Arcane Smite (only triggers on an engaged enemy, never crosses the screen)
+    st.heroMana = Math.min(d.maxMana, st.heroMana + d.manaRegenPerSec * dt);
+    const smiteCandidate = st.enemies.find((e) => {
+      if (e.dead) return false;
+      const maxReach = (e.isGiganticBoss ? 64 : 32) + 14;
+      const dist = e.x - st.heroX;
+      return dist >= -8 && dist <= maxReach;
+    });
+    if (st.heroMana >= d.maxMana && smiteCandidate) {
+      this.triggerManaSmite(smiteCandidate, false);
+    }
+
+    // Queued Echo Arcane Smite (strikes single melee target only)
     if (st.echoWaveQueueTimer > 0) {
       st.echoWaveQueueTimer -= dt;
       if (st.echoWaveQueueTimer <= 0) {
-        this.fireManaSpecialWave(true);
+        const echoTarget = st.enemies.find((e) => {
+          if (e.dead) return false;
+          const maxReach = (e.isGiganticBoss ? 64 : 32) + 18;
+          const dist = e.x - st.heroX;
+          return dist >= -8 && dist <= maxReach;
+        });
+        if (echoTarget) {
+          this.triggerManaSmite(echoTarget, true);
+        }
       }
     }
 
@@ -1150,48 +1169,6 @@ export class TaskbarKnightEngine {
     ) {
       this.autoSpendStatPoints();
       this.recalculateStats(true);
-    }
-
-    // Advance piercing Mana Special Waves (damage halves per enemy pierced so early waves don't clear the entire map!)
-    for (let i = st.manaWaves.length - 1; i >= 0; i--) {
-      const wave = st.manaWaves[i];
-      wave.x += wave.vx * dt;
-      for (const enemy of st.enemies) {
-        if (enemy.dead) continue;
-        const hitRadius = enemy.isGiganticBoss ? 48 : 26;
-        if (
-          !wave.hitEnemyUids.includes(enemy.uid) &&
-          Math.abs(wave.x - enemy.x) <= hitRadius
-        ) {
-          const hitIndex = wave.hitEnemyUids.length;
-          wave.hitEnemyUids.push(enemy.uid);
-          const decayFactor = Math.pow(d.waveRetentionRatio, hitIndex);
-          wave.currentPowerRatio = decayFactor * d.waveRetentionRatio;
-
-          let hitDmg = bnMulNum(wave.damage, decayFactor);
-          if ((enemy.isBoss || enemy.isMiniBoss) && d.bossDamageBonus > 0) {
-            hitDmg = bnMulNum(hitDmg, 1 + d.bossDamageBonus);
-          }
-          const pctLabel = hitIndex === 0 ? '' : ` (${Math.round(decayFactor * 100)}%)`;
-          const waveVisual = getCritTierVisual(wave.critTier, st.time);
-          const waveColor =
-            wave.critTier > 0
-              ? waveVisual.color
-              : wave.primaryColor === '#FFFFFF'
-                ? '#38BDF8'
-                : wave.primaryColor;
-          this.damageEnemy(
-            enemy,
-            hitDmg,
-            formatCritDamageLabel(bnFormat(hitDmg, 1), wave.critTier, 'WAVE', pctLabel),
-            waveColor,
-            wave.critTier
-          );
-        }
-      }
-      if (wave.x > st.stageWidth + 40 || wave.currentPowerRatio < 0.03) {
-        st.manaWaves.splice(i, 1);
-      }
     }
 
     // Midas Singularity periodic cosmic meteor
@@ -1344,47 +1321,68 @@ export class TaskbarKnightEngine {
     }
   }
 
-  private fireManaSpecialWave(isEcho: boolean) {
+  private triggerManaSmite(target: ActiveEnemy, isEcho: boolean) {
     const st = this.state;
     const d = st.derived;
     const sword = SWORD_TIERS[st.snapshot.swordTier] ?? SWORD_TIERS[0];
 
     if (!isEcho) {
-      st.heroMana = d.hasAstralSupernova ? Math.round(d.maxMana * 0.35) : 0;
+      st.heroMana = d.hasAstralSupernova ? Math.round(d.maxMana * 0.3) : 0;
       st.snapshot.totalSpecialsCast += 1;
       if (d.specialEchoChance > 0 && Math.random() < d.specialEchoChance) {
-        st.echoWaveQueueTimer = 0.22;
+        st.echoWaveQueueTimer = 0.24;
       }
     }
 
-    const waveCritChance = d.critChance + d.specialCritBonus;
-    const critTier = rollCritTier(waveCritChance, d.hasAstralSupernova ? 1 : 0);
-    let waveDmg = { ...d.specialWaveDamage };
+    // Trigger visible attack swing pose so blade trail matches the knight's slash
+    st.heroAnim = 'attack';
+    st.heroAnimTime = 0.08;
+
+    const smiteCritChance = d.critChance + d.specialCritBonus;
+    const critTier = rollCritTier(smiteCritChance, d.hasAstralSupernova ? 1 : 0);
+    let smiteDmg = { ...d.specialSmiteDamage };
     if (critTier > 0) {
-      waveDmg = bnMul(waveDmg, bnPow(Math.max(1, d.critDamage), critTier));
+      smiteDmg = bnMul(smiteDmg, bnPow(Math.max(1, d.critDamage), critTier));
+    }
+    if ((target.isBoss || target.isMiniBoss) && d.bossDamageBonus > 0) {
+      smiteDmg = bnMulNum(smiteDmg, 1 + d.bossDamageBonus);
     }
 
+    // Thunderbolt & blast strictly match the currently selected sword's aura color
     const primary = sword.aura === 'none' ? '#38BDF8' : sword.auraColor;
     const secondary = sword.aura === 'none' ? '#E0F2FE' : sword.auraSecondary;
+    const impactYOffset = target.isGiganticBoss
+      ? Math.min(82, Math.round((target.giganticBossDef?.heightPx ?? 168) * 0.42))
+      : target.def.hovering
+        ? 30
+        : target.isBoss
+          ? 24
+          : 18;
 
-    st.manaWaves.push({
+    st.smiteEffects.push({
       uid: this.nextUid(),
-      x: st.heroX + 24,
-      vx: 310,
-      damage: waveDmg,
-      critTier,
+      heroX: st.heroX,
+      targetX: target.x + (target.isGiganticBoss ? 0 : 12),
+      impactYOffset,
       primaryColor: primary,
       secondaryColor: secondary,
-      hitEnemyUids: [],
-      currentPowerRatio: 1.0,
+      life: 0.48,
+      maxLife: 0.48,
+      seed: Math.random() * 100 + st.time * 13,
+      isEcho,
     });
 
-    soundFx.playSpecialWave();
-    this.pushFloat(
-      st.heroX + 10,
-      26,
-      isEcho ? 'ECHO WAVE!' : 'MANA SPECIAL!',
-      '#38BDF8'
+    st.bossImpactShake = Math.max(st.bossImpactShake, 0.09);
+    soundFx.playSmite();
+
+    const smiteVisual = getCritTierVisual(critTier, st.time);
+    const dmgColor = critTier > 0 ? smiteVisual.color : primary === '#FFFFFF' ? '#38BDF8' : primary;
+    this.damageEnemy(
+      target,
+      smiteDmg,
+      formatCritDamageLabel(bnFormat(smiteDmg, 1), critTier, isEcho ? 'ECHO SMITE' : 'SMITE'),
+      dmgColor,
+      critTier
     );
   }
 
@@ -1811,24 +1809,11 @@ export class TaskbarKnightEngine {
     return snap.skillPoints + spentBase + getSafeApexSpLevel(snap);
   }
 
-  public buySkillPoints(count = 1): boolean {
-    const snap = this.state.snapshot;
-    const actualCount = Math.max(1, Math.floor(count));
-
-    const awakeningLv = snap.relics['skillful_awakening'] ?? 0;
-    const cost = getSkillPointBulkCostBn(snap.skillPointsPurchased, actualCount, awakeningLv);
-    if (!bnGte(snap.astralShards, cost)) return false;
-
-    snap.astralShards = bnSub(snap.astralShards, cost);
-    if (snap.astralShards.m < 0) snap.astralShards = bnFromNumber(0);
-    snap.skillPoints += actualCount;
-    snap.skillPointsPurchased += actualCount;
-    soundFx.playClick();
-    this.pushLog(
-      `Purchased +${actualCount} Constellation Skill Point${actualCount > 1 ? 's' : ''} for ${bnFormat(cost, 0)} Astral Shards.`
+  public getPendingAscensionSp(): number {
+    return getPendingAscensionSkillPoints(
+      this.state.snapshot.highestStage,
+      this.state.snapshot.bestAscendedStage
     );
-    this.saveToStorage();
-    return true;
   }
 
   public getSkillLockStatus(nodeId: string): SkillLockStatus {
@@ -2089,9 +2074,16 @@ export class TaskbarKnightEngine {
       this.state.derived.shardMultiplierBn
     );
     const prevHighestStage = snap.highestStage;
+    const earnedSp = getPendingAscensionSkillPoints(prevHighestStage, snap.bestAscendedStage);
 
     snap.astralShards = bnAdd(snap.astralShards, pending);
     snap.ascensions += 1;
+    if (earnedSp > 0) {
+      snap.skillPoints += earnedSp;
+      snap.bestAscendedStage = prevHighestStage;
+    } else if (prevHighestStage > snap.bestAscendedStage) {
+      snap.bestAscendedStage = prevHighestStage;
+    }
 
     const starterForge = Math.min(MAX_FORGE_LEVEL, snap.relics['ancestral_blade'] ?? 0);
     const waystoneLv = snap.relics['stage_momentum'] ?? 0;
@@ -2132,9 +2124,9 @@ export class TaskbarKnightEngine {
     soundFx.playLevelUp();
     const startBiome = getBiomeForStage(snap.stage);
     this.pushLog(
-      `Ascension #${snap.ascensions} complete! +${bnFormat(pending, 1)} Shards · ${
-        snap.safeStartEnabled ? 'Power-Scaled' : 'Fresh'
-      } Start: Stage ${snap.stage} (${startBiome.name}).`
+      `Ascension #${snap.ascensions} complete! +${bnFormat(pending, 1)} Shards${
+        earnedSp > 0 ? ` · +${earnedSp} SP (New Record: Stage ${snap.bestAscendedStage}!)` : ''
+      } · ${snap.safeStartEnabled ? 'Power-Scaled' : 'Fresh'} Start: Stage ${snap.stage} (${startBiome.name}).`
     );
     this.saveToStorage();
     return true;
@@ -2273,6 +2265,12 @@ export class TaskbarKnightEngine {
       apexSkillSpLevels: safeInt(parsed.apexSkillSpLevels, 0, 0),
       stage: safeInt(parsed.stage, 1, 1),
       highestStage: safeInt(parsed.highestStage, 1, 1),
+      bestAscendedStage:
+        typeof parsed.bestAscendedStage === 'number' && Number.isFinite(parsed.bestAscendedStage)
+          ? Math.max(0, Math.floor(parsed.bestAscendedStage))
+          : safeInt(parsed.ascensions, 0, 0) > 0
+            ? safeInt(parsed.highestStage, 1, 1)
+            : 0,
       runStartStage: safeInt(parsed.runStartStage, 1, 1),
       lockStage: Boolean(parsed.lockStage),
       autoAllocateStats: Boolean(parsed.autoAllocateStats),
@@ -2313,6 +2311,17 @@ export class TaskbarKnightEngine {
       delete merged.relics['auto_ascend'];
       merged.astralShards = bnAdd(merged.astralShards, bnFromNumber(50_000_000));
       autoAscendRefunded = true;
+    }
+
+    // Refund retired Skillful Awakening SP-discount relic (SP is now earned solely via record-breaking Ascensions)
+    const oldAwakeningLv = merged.relics['skillful_awakening'] ?? 0;
+    if (oldAwakeningLv >= 1) {
+      delete merged.relics['skillful_awakening'];
+      let refund = bnFromNumber(0);
+      for (let i = 0; i < Math.min(25, oldAwakeningLv); i++) {
+        refund = bnAdd(refund, bnFloor(bnMulNum(bnPow(1.95, i), 5)));
+      }
+      merged.astralShards = bnAdd(merged.astralShards, refund);
     }
 
     // Hydrate armor/sword inventories or migrate from v1 unlockedArmorTier / unlockedSwordTier
