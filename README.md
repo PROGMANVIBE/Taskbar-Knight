@@ -2,8 +2,6 @@
 
 **Taskbar Knight** is a 100px-tall transparent Windows desktop idle RPG overlay and Godot 4.3+ project builder. Your knight marches along the bottom of your screen above the taskbar, automatically fighting waves of enemies, unleashing elemental mana specials, looting treasure chests, forging gear, and ascending for permanent meta-progression—all while you work or browse.
 
-This repository includes both the playable React/TypeScript web simulation and a built-in Godot 4.3+ exporter that packages a standalone Windows desktop overlay project ready to run or build into `TaskbarKnight.exe`.
-
 ---
 
 ## Core Features
